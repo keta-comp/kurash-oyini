@@ -108,7 +108,7 @@ const _camLookTarget = new THREE.Vector3();
 const _projVec = new THREE.Vector3();
 
 const GRAVITY = 17.5;
-const CLINCH_DISTANCE = 0.84;
+const CLINCH_DISTANCE = 0.60;
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -806,9 +806,12 @@ export class KuresEngine {
       return;
     }
 
-    // 2. Outside grapple: pressing USUL near opponent enters grapple & launches selected technique throw!
+    // 2. Outside grapple: pressing USUL in real frontal contact range enters grapple & launches technique; otherwise step-in grab
     if (action === 'usul') {
-      const dist = Math.hypot(opponent.x - actor.x, opponent.z - actor.z);
+      const dx = opponent.x - actor.x;
+      const dz = opponent.z - actor.z;
+      const dist = Math.hypot(dx, dz);
+      const dot = (dx * Math.sin(actor.yaw) + dz * Math.cos(actor.yaw)) / Math.max(0.01, dist);
       if (opponent.groundedTimer > 0 || opponent.y >= 0.05) {
         return;
       }
@@ -818,7 +821,7 @@ export class KuresEngine {
         }
         return;
       }
-      if (dist <= 2.35) {
+      if (dist <= 1.15 && dot >= 0.5) {
         const chosen = slot === 1 ? this.selectedTechniqueId : 'belidan_oshirish';
         this.enterGrapple(actor, opponent, false);
         if (this.grapple) {
@@ -827,8 +830,8 @@ export class KuresEngine {
         }
         return;
       }
-      // Out of clinch range -> lunge forward to grab instead of whiffing a solo throw in mid-air
-      if (slot === 1) {
+      // Out of real hand-to-collar contact -> perform closing ushlash step-in instead of grabbing from afar
+      if (slot === 1 && dist > 1.55) {
         this.emitCalloutWorld(actor.x, 1.95, actor.z, 'YAQINROQ KELING!', '#fbbf24');
       }
       this.startAction(actor, 'ushlash');
@@ -857,10 +860,13 @@ export class KuresEngine {
       return false;
     }
 
-    // If not in grapple yet, check close range & auto-clinch smoothly if close enough
+    // If not in grapple yet, only auto-clinch at genuine close chest-to-arm reach
     if (!this.grapple) {
-      const dist = Math.hypot(defender.x - attacker.x, defender.z - attacker.z);
-      if (dist > 2.2 || attacker.stunTimer > 0 || defender.groundedTimer > 0) {
+      const dx = defender.x - attacker.x;
+      const dz = defender.z - attacker.z;
+      const dist = Math.hypot(dx, dz);
+      const dot = (dx * Math.sin(attacker.yaw) + dz * Math.cos(attacker.yaw)) / Math.max(0.01, dist);
+      if (dist > 1.15 || dot < 0.5 || attacker.stunTimer > 0 || defender.groundedTimer > 0) {
         return this.startAction(attacker, 'ushlash');
       }
       this.enterGrapple(attacker, defender, false);
@@ -1436,14 +1442,21 @@ export class KuresEngine {
           return;
         }
 
-        // Throw commits! Start synchronized defender falling clip
+        // Throw commits! Sync defender fall clip speed so ukemi impact hits mat cleanly at tech.impactTime
         soundEngine.playThrowWhoosh();
         this.throwCamZoom = 0.85;
         if (tech.id !== 'muvozanatdan_chiqarish') {
+          const kakeDuration = Math.max(0.18, (tech.impactTime - tech.commitTime) * th.duration);
+          const fallImpactRatio = tech.defenderFallClip === 'falling_forward' ? 0.76 : 0.74;
+          const fallSpeedScale = fallImpactRatio / kakeDuration;
           defender.action = tech.defenderFallClip;
           defender.actionTimer = 0;
-          defender.actionDuration = (1 - tech.commitTime) * th.duration + 0.15;
-          defender.rig.playAction(tech.defenderFallClip, { forceRestart: true, fadeDuration: 0.08 });
+          defender.actionDuration = 1 / fallSpeedScale;
+          defender.rig.playAction(tech.defenderFallClip, {
+            forceRestart: true,
+            fadeDuration: 0.06,
+            speedScale: fallSpeedScale,
+          });
         } else {
           defender.action = 'hit';
           defender.rig.playAction('hit', { forceRestart: true, fadeDuration: 0.06 });
@@ -1456,52 +1469,52 @@ export class KuresEngine {
       const lx = fz; // Character's LEFT vector perpendicular to throw axis
       const lz = -fx;
 
-      // Technique-specific Kuzushi load pocket and attacker footwork
-      let pullDist = 0.44;
+      // Technique-specific Kuzushi load pocket and attacker footwork (snug body contact)
+      let pullDist = 0.34;
       let pullLeft = 0.0;
-      let pullLift = 0.08;
-      let attStepEnd = 0.2;
+      let pullLift = 0.1;
+      let attStepEnd = 0.14;
       let attSideEnd = 0.0;
       if (tech.id === 'yelkadan_oshirish') {
-        pullDist = 0.36;
-        pullLeft = -0.14;
-        pullLift = 0.14;
-        attStepEnd = 0.16;
+        pullDist = 0.24;
+        pullLeft = -0.06;
+        pullLift = 0.18;
+        attStepEnd = 0.12;
       } else if (tech.id === 'belidan_oshirish') {
-        pullDist = 0.36;
-        pullLeft = -0.22;
-        pullLift = 0.16;
-        attStepEnd = 0.14;
+        pullDist = 0.26;
+        pullLeft = -0.10;
+        pullLift = 0.15;
+        attStepEnd = 0.12;
       } else if (tech.id === 'oyoqdan_chalish') {
-        pullDist = 0.58;
-        pullLeft = 0.08;
-        pullLift = 0.02;
-        attStepEnd = 0.42;
-        attSideEnd = -0.16;
-      } else if (tech.id === 'oyoqni_supurish') {
-        pullDist = 0.64;
-        pullLeft = 0.12;
-        pullLift = 0.02;
-        attStepEnd = 0.26;
-      } else if (tech.id === 'kotarib_uloqtirish') {
         pullDist = 0.44;
+        pullLeft = 0.04;
+        pullLift = 0.02;
+        attStepEnd = 0.34;
+        attSideEnd = -0.08;
+      } else if (tech.id === 'oyoqni_supurish') {
+        pullDist = 0.44;
+        pullLeft = 0.06;
+        pullLift = 0.02;
+        attStepEnd = 0.22;
+      } else if (tech.id === 'kotarib_uloqtirish') {
+        pullDist = 0.40;
         pullLeft = 0.0;
-        pullLift = 0.1;
+        pullLift = 0.12;
         attStepEnd = 0.18;
-        attSideEnd = 0.14;
+        attSideEnd = 0.12;
       } else if (tech.id === 'yon_tomonga') {
-        pullDist = 0.5;
-        pullLeft = -0.18;
+        pullDist = 0.40;
+        pullLeft = -0.10;
         pullLift = 0.08;
         attStepEnd = 0.14;
       } else if (tech.id === 'orqaga_yiqitish') {
-        pullDist = 0.54;
+        pullDist = 0.42;
         pullLeft = 0.0;
         pullLift = 0.02;
-        attStepEnd = 0.72;
+        attStepEnd = 0.62;
       } else if (tech.id === 'muvozanatdan_chiqarish') {
-        pullDist = 0.68;
-        pullLeft = 0.08;
+        pullDist = 0.52;
+        pullLeft = 0.06;
         pullLift = 0.0;
         attStepEnd = 0.1;
       }
@@ -1518,10 +1531,10 @@ export class KuresEngine {
       let yawSpinOffset = 0;
 
       if (!th.committed) {
-        // Phase 1: Kuzushi — pull opponent off-balance snugly onto shoulder/hip/belt
+        // Phase 1: Kuzushi — pull opponent snugly onto shoulder/hip/belt before committing
         const kuzU = Math.max(0, Math.min(1, prog / Math.max(0.05, tech.commitTime)));
         const kSmooth = kuzU * kuzU * (3 - 2 * kuzU);
-        const attPreStep = (tech.id === 'oyoqdan_chalish' ? 0.14 : 0.06) * kSmooth;
+        const attPreStep = (tech.id === 'oyoqdan_chalish' ? 0.12 : 0.05) * kSmooth;
         const [ax, az] = clampToMat(th.startAttackerX + fx * attPreStep, th.startAttackerZ + fz * attPreStep);
         attacker.x = ax;
         attacker.z = az;
@@ -1535,12 +1548,12 @@ export class KuresEngine {
         defender.z = dzC;
         defender.y = pullLift * kSmooth;
       } else if (tech.id !== 'muvozanatdan_chiqarish') {
-        // Phase 2: Kake — technique-specific biomechanical throw arc
+        // Phase 2: Kake — authentic over-body Bezier trajectory
         const span = Math.max(0.05, tech.impactTime - tech.commitTime);
         const u = Math.max(0, Math.min(1, (prog - tech.commitTime) / span));
         const smoothU = u * u * (3 - 2 * u);
 
-        const attPreStep = tech.id === 'oyoqdan_chalish' ? 0.14 : 0.06;
+        const attPreStep = tech.id === 'oyoqdan_chalish' ? 0.12 : 0.05;
         const attFollow = Math.sin(u * Math.PI * 0.5);
         const [ax, az] = clampToMat(
           th.startAttackerX + fx * THREE.MathUtils.lerp(attPreStep, attStepEnd, attFollow) + lx * (attSideEnd * attFollow),
@@ -1558,13 +1571,13 @@ export class KuresEngine {
         let curY = 0;
 
         if (tech.id === 'kotarib_uloqtirish') {
-          // Two-stage belt lift: (1) chest-high hoist -> (2) 100-deg whip & slam to side mat
+          // Two-stage belt lift: (1) tight waist hoist -> (2) 100-deg whip & slam to side mat
           const hoistSplit = 0.44;
           if (u < hoistSplit) {
             const hU = u / hoistSplit;
             const hEase = Math.sin(hU * Math.PI * 0.5);
-            const curF = THREE.MathUtils.lerp(pullDist, 0.54, hEase);
-            const curL = THREE.MathUtils.lerp(pullLeft, 0.24, hEase);
+            const curF = THREE.MathUtils.lerp(pullDist, 0.44, hEase);
+            const curL = THREE.MathUtils.lerp(pullLeft, 0.14, hEase);
             curX = th.startAttackerX + fx * curF + lx * curL;
             curZ = th.startAttackerZ + fz * curF + lz * curL;
             curY = THREE.MathUtils.lerp(pullLift, tech.peakHeight, hEase);
@@ -1572,47 +1585,47 @@ export class KuresEngine {
           } else {
             const sU = (u - hoistSplit) / (1 - hoistSplit);
             const sEase = sU * sU * (3 - 2 * sU);
-            const apexX = th.startAttackerX + fx * 0.54 + lx * 0.24;
-            const apexZ = th.startAttackerZ + fz * 0.54 + lz * 0.24;
-            curX = THREE.MathUtils.lerp(apexX, endX, sEase) + (fx * 0.22 + lx * 0.16) * Math.sin(sU * Math.PI);
-            curZ = THREE.MathUtils.lerp(apexZ, endZ, sEase) + (fz * 0.22 + lz * 0.16) * Math.sin(sU * Math.PI);
+            const apexX = th.startAttackerX + fx * 0.44 + lx * 0.14;
+            const apexZ = th.startAttackerZ + fz * 0.44 + lz * 0.14;
+            curX = THREE.MathUtils.lerp(apexX, endX, sEase) + (fx * 0.16 + lx * 0.14) * Math.sin(sU * Math.PI);
+            curZ = THREE.MathUtils.lerp(apexZ, endZ, sEase) + (fz * 0.16 + lz * 0.14) * Math.sin(sU * Math.PI);
             curY = tech.peakHeight * Math.cos(sU * Math.PI * 0.5);
             yawSpinOffset = 0.22 + 0.78 * sEase;
           }
         } else if (tech.id === 'yelkadan_oshirish' || tech.id === 'belidan_oshirish' || tech.id === 'yon_tomonga') {
-          // Quadratic Bezier arc cleanly over Attacker's shoulder/hip or side whip
+          // Centered quadratic Bezier arc cleanly OVER Attacker's bent back/shoulder/hip
           const ctrlX =
             tech.id === 'yelkadan_oshirish'
-              ? th.startAttackerX - fx * 0.15 - lx * 0.18
+              ? th.startAttackerX - fx * 0.06 - lx * 0.08
               : tech.id === 'belidan_oshirish'
-                ? th.startAttackerX - fx * 0.1 - lx * 0.46
-                : th.startAttackerX + fx * 0.62 + lx * 0.56;
+                ? th.startAttackerX - fx * 0.04 - lx * 0.16
+                : th.startAttackerX + fx * 0.38 + lx * 0.36;
           const ctrlZ =
             tech.id === 'yelkadan_oshirish'
-              ? th.startAttackerZ - fz * 0.15 - lz * 0.18
+              ? th.startAttackerZ - fz * 0.06 - lz * 0.08
               : tech.id === 'belidan_oshirish'
-                ? th.startAttackerZ - fz * 0.1 - lz * 0.46
-                : th.startAttackerZ + fz * 0.62 + lz * 0.56;
+                ? th.startAttackerZ - fz * 0.04 - lz * 0.16
+                : th.startAttackerZ + fz * 0.38 + lz * 0.36;
           const omt = 1 - smoothU;
           curX = omt * omt * commitX + 2 * omt * smoothU * ctrlX + smoothU * smoothU * endX;
           curZ = omt * omt * commitZ + 2 * omt * smoothU * ctrlZ + smoothU * smoothU * endZ;
-          curY = THREE.MathUtils.lerp(pullLift, 0, smoothU) + Math.sin(u * Math.PI) * (tech.peakHeight - pullLift * 0.5);
+          curY = THREE.MathUtils.lerp(pullLift, 0, smoothU) + Math.sin(u * Math.PI) * (tech.peakHeight - pullLift * 0.35);
           yawSpinOffset =
             tech.id === 'yelkadan_oshirish'
-              ? 0.22 * smoothU
+              ? 0.14 * smoothU
               : tech.id === 'belidan_oshirish'
-                ? -0.42 * smoothU
-                : -0.78 * smoothU;
+                ? -0.26 * smoothU
+                : -0.68 * smoothU;
         } else {
           // Leg trip / Foot sweep / Backward takedown forward drive
-          const sweepBow = tech.id === 'oyoqni_supurish' ? Math.sin(u * Math.PI) * 0.18 : 0;
+          const sweepBow = tech.id === 'oyoqni_supurish' ? Math.sin(u * Math.PI) * 0.12 : 0;
           curX = THREE.MathUtils.lerp(commitX, endX, smoothU) + lx * sweepBow;
           curZ = THREE.MathUtils.lerp(commitZ, endZ, smoothU) + lz * sweepBow;
           curY = THREE.MathUtils.lerp(pullLift, 0, smoothU) + Math.sin(u * Math.PI) * tech.peakHeight;
           if (tech.id === 'oyoqni_supurish') {
-            yawSpinOffset = 0.65 * smoothU;
+            yawSpinOffset = 0.55 * smoothU;
           } else if (tech.id === 'oyoqdan_chalish') {
-            yawSpinOffset = -0.24 * smoothU;
+            yawSpinOffset = -0.18 * smoothU;
           }
         }
 
@@ -1826,11 +1839,11 @@ export class KuresEngine {
       if (actor.groundedTimer <= 0 && actor.hp > 0) {
         actor.action = 'getting_up';
         actor.actionTimer = 0;
-        actor.actionDuration = 0.9;
-        actor.stunTimer = 0.9;
-        actor.invulnTimer = 0.95;
+        actor.actionDuration = 1.05;
+        actor.stunTimer = 1.05;
+        actor.invulnTimer = 1.1;
         actor.balance = Math.max(actor.balance, 68);
-        actor.rig.playAction('getting_up', { forceRestart: true });
+        actor.rig.playAction('getting_up', { forceRestart: true, fadeDuration: 0.12 });
       }
     } else if (actor.stunTimer > 0) {
       actor.stunTimer -= dt;
@@ -1840,10 +1853,10 @@ export class KuresEngine {
         if ((actor.action === 'thrown' || actor.action === 'knockdown') && actor.hp > 0) {
           actor.action = 'getting_up';
           actor.actionTimer = 0;
-          actor.actionDuration = 0.9;
-          actor.stunTimer = 0.9;
-          actor.invulnTimer = 0.95;
-          actor.rig.playAction('getting_up', { forceRestart: true });
+          actor.actionDuration = 1.05;
+          actor.stunTimer = 1.05;
+          actor.invulnTimer = 1.1;
+          actor.rig.playAction('getting_up', { forceRestart: true, fadeDuration: 0.12 });
         } else {
           actor.action = 'idle';
           actor.actionTimer = 0;
@@ -1875,13 +1888,34 @@ export class KuresEngine {
         const dirZ = len > 0.2 ? inZ / len : -Math.cos(actor.yaw);
         actor.vx = dirX * 7.0;
         actor.vz = dirZ * 7.0;
-      } else if (actor.action === 'zarba' || actor.action === 'ushlash') {
-        if (prog < 0.45) {
-          actor.vx = Math.sin(actor.yaw) * 2.4;
-          actor.vz = Math.cos(actor.yaw) * 2.4;
+      } else if (actor.action === 'zarba' || actor.action === 'ushlash' || actor.action === 'tepish') {
+        const dxOpp = opponent.x - actor.x;
+        const dzOpp = opponent.z - actor.z;
+        const distOpp = Math.hypot(dxOpp, dzOpp);
+        const dirToOppX = dxOpp / Math.max(0.01, distOpp);
+        const dirToOppZ = dzOpp / Math.max(0.01, distOpp);
+        const facingDot = dirToOppX * Math.sin(actor.yaw) + dirToOppZ * Math.cos(actor.yaw);
+
+        // Track toward opponent center on approach so grabs & strikes never brush past the flank
+        if (prog < 0.45 && facingDot > -0.2) {
+          const aimYaw = Math.atan2(dxOpp, dzOpp);
+          let diff = aimYaw - actor.yaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          actor.yaw += diff * (1 - Math.exp(-16 * dt));
+        }
+
+        const approachEnd = actor.action === 'tepish' ? 0.36 : 0.44;
+        if (prog < approachEnd && facingDot > 0.15) {
+          const stopDist = actor.action === 'ushlash' ? 0.56 : actor.action === 'zarba' ? 0.62 : 0.68;
+          const gap = Math.max(0, distOpp - stopDist);
+          const maxStepSpeed = actor.action === 'ushlash' ? 3.2 : actor.action === 'zarba' ? 2.3 : 1.9;
+          const stepSpeed = Math.min(maxStepSpeed, gap / Math.max(0.06, dt * 3.5));
+          actor.vx = dirToOppX * stepSpeed;
+          actor.vz = dirToOppZ * stepSpeed;
         } else {
-          actor.vx *= Math.exp(-10 * dt);
-          actor.vz *= Math.exp(-10 * dt);
+          actor.vx *= Math.exp(-12 * dt);
+          actor.vz *= Math.exp(-12 * dt);
         }
       } else {
         actor.vx *= Math.exp(-10 * dt);
@@ -1890,7 +1924,7 @@ export class KuresEngine {
 
       const hitWindow = actor.action === 'zarba' ? 0.36
         : actor.action === 'ushlash' ? 0.42
-        : actor.action === 'tepish' ? 0.45
+        : actor.action === 'tepish' ? 0.44
         : 2;
 
       if (!actor.hitApplied && prog >= hitWindow) {
@@ -1926,16 +1960,17 @@ export class KuresEngine {
     const dz = defender.z - attacker.z;
     const dist = Math.hypot(dx, dz);
 
-    const reach = attacker.action === 'tepish' ? 1.95
-      : attacker.action === 'ushlash' ? 2.15
-      : 1.72;
+    // Genuine arm/foot physical reach — zero long-distance phantom grabs or strikes
+    const reach = attacker.action === 'tepish' ? 1.26
+      : attacker.action === 'ushlash' ? 1.14
+      : 1.08;
 
     if (dist > reach || defender.groundedTimer > 0) return;
 
     const fx = Math.sin(attacker.yaw);
     const fz = Math.cos(attacker.yaw);
     const dot = (dx * fx + dz * fz) / Math.max(0.01, dist);
-    if (dot < 0.2) return;
+    if (dot < 0.56) return;
 
     if (defender.invulnTimer > 0) {
       this.emitCalloutWorld(defender.x, 1.85, defender.z, 'QOCHDI!', '#38bdf8');
@@ -2039,10 +2074,10 @@ export class KuresEngine {
       // Recover breath & balance carefully
       moveX = -nx * 0.7 + -nz * 0.65 * ai.aiStrafeDir;
       moveZ = -nz * 0.7 + nx * 0.65 * ai.aiStrafeDir;
-    } else if (dist > 1.78) {
+    } else if (dist > 1.32) {
       moveX = nx * 0.92 + -nz * 0.28 * ai.aiStrafeDir;
       moveZ = nz * 0.92 + nx * 0.28 * ai.aiStrafeDir;
-    } else if (dist < 1.08) {
+    } else if (dist < 0.74) {
       moveX = -nx * 0.45 + -nz * 0.75 * ai.aiStrafeDir;
       moveZ = -nz * 0.45 + nx * 0.75 * ai.aiStrafeDir;
     } else {
@@ -2050,7 +2085,7 @@ export class KuresEngine {
       moveZ = nx * 0.78 * ai.aiStrafeDir;
     }
 
-    if (ai.aiCooldown <= 0 && dist < 2.08 && ai.stunTimer <= 0 && target.groundedTimer <= 0) {
+    if (ai.aiCooldown <= 0 && dist < 1.38 && ai.stunTimer <= 0 && target.groundedTimer <= 0) {
       const roll = Math.random();
       let chosen: CombatActionType = 'zarba';
       if (roll < 0.48) chosen = 'ushlash';
@@ -2068,7 +2103,14 @@ export class KuresEngine {
     const dx = b.x - a.x;
     const dz = b.z - a.z;
     const dist = Math.hypot(dx, dz);
-    const minDist = 1.06;
+    const engaging =
+      a.action === 'ushlash' ||
+      b.action === 'ushlash' ||
+      a.action === 'zarba' ||
+      b.action === 'zarba' ||
+      a.action === 'tepish' ||
+      b.action === 'tepish';
+    const minDist = engaging ? 0.56 : 0.70;
     if (dist < minDist) {
       const nx = dist > 0.001 ? dx / dist : 1;
       const nz = dist > 0.001 ? dz / dist : 0;
