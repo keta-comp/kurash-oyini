@@ -67,6 +67,7 @@ export default function App() {
 
   const [snapshot, setSnapshot] = useState<CombatSnapshot | null>(null);
   const [callouts, setCallouts] = useState<CombatCallout[]>([]);
+  const [matchRunId, setMatchRunId] = useState<number>(0);
 
   // Keep refs to current state for engine callbacks without tearing down WebGL
   const gameModeRef = useRef(gameMode);
@@ -266,6 +267,8 @@ export default function App() {
     const engine = engineRef.current;
     if (!engine) return;
     const s = saveRef.current;
+    soundEngine.preloadToasty();
+    setMatchRunId((id) => id + 1);
     engine.startMatch({
       p1Id: s.selectedFighterId,
       p2Id: p2FighterId,
@@ -480,6 +483,7 @@ export default function App() {
           snapshot={snapshot}
           callouts={callouts}
           gameMode={gameMode}
+          matchRunId={matchRunId}
           onAction={(action: CombatActionType) => engineRef.current?.triggerPlayerAction(1, action)}
           onTechnique={(techId: WrestlingTechniqueId) =>
             engineRef.current?.triggerWrestlingTechnique(1, techId)

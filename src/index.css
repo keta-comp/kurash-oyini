@@ -132,3 +132,31 @@
 .animate-phone-rotate {
   animation: phoneRotate90 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
+
+@keyframes toastyPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(115%, 10%, 0) rotate(10deg) scale(0.92);
+  }
+  12% {
+    opacity: 1;
+    transform: translate3d(-6px, 0, 0) rotate(-3deg) scale(1.04);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(-1deg) scale(1);
+  }
+  78% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(-2deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(120%, 8%, 0) rotate(8deg) scale(0.95);
+  }
+}
+
+.animate-toasty {
+  animation: toastyPop 1.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}

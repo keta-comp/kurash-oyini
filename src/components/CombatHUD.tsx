@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Footprints, Hand, Maximize2, Pause, Play, RotateCcw, Home, Shield, Swords, Zap } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { getFighterById } from '../data/gameData';
@@ -13,10 +13,15 @@ import {
 import { FighterPortrait } from './FighterPortrait';
 import { toggleFullscreenLandscape } from './LandscapeGate';
 
+const TOASTY_IMAGE_URL = '/assets/aistudio/_________________21____________________cf991b3c.png';
+const TOASTY_DELAY_MS = 4000;
+const TOASTY_DURATION_MS = 1700;
+
 interface CombatHUDProps {
   snapshot: CombatSnapshot;
   callouts: CombatCallout[];
   gameMode: GameMode;
+  matchRunId: number;
   onAction: (action: CombatActionType) => void;
   onTechnique: (techniqueId: WrestlingTechniqueId) => void;
   onJoystick: (x: number, y: number) => void;
@@ -29,6 +34,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
   snapshot,
   callouts,
   gameMode,
+  matchRunId,
   onAction,
   onTechnique,
   onJoystick,
@@ -61,6 +67,77 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
   const [knobPos, setKnobPos] = useState({ x: 0, y: 0 });
   const activePointerId = useRef<number | null>(null);
   const pointerTriggeredRef = useRef<number>(0);
+
+  // Mortal Kombat style "TOASTY!" easter egg: pops in once per round at 4s after combat begins
+  const [toastyVisible, setToastyVisible] = useState(false);
+  const [toastyAnimKey, setToastyAnimKey] = useState(0);
+  const triggeredRoundsRef = useRef<Set<string>>(new Set());
+  const roundFightElapsedRef = useRef<number>(0);
+  const activeRoundKeyRef = useRef<string>('');
+  const hideToastyTimerRef = useRef<number | null>(null);
+
+  const roundKey = `${matchRunId}-${snapshot.round}`;
+
+  useEffect(() => {
+    soundEngine.preloadToasty();
+    return () => {
+      if (hideToastyTimerRef.current !== null) {
+        window.clearTimeout(hideToastyTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeRoundKeyRef.current !== roundKey) {
+      activeRoundKeyRef.current = roundKey;
+      roundFightElapsedRef.current = 0;
+      setToastyVisible(false);
+      if (hideToastyTimerRef.current !== null) {
+        window.clearTimeout(hideToastyTimerRef.current);
+        hideToastyTimerRef.current = null;
+      }
+    }
+  }, [roundKey]);
+
+  useEffect(() => {
+    if (snapshot.phase === 'intro') {
+      roundFightElapsedRef.current = 0;
+    }
+  }, [snapshot.phase]);
+
+  useEffect(() => {
+    if (snapshot.phase !== 'fighting' || snapshot.paused) return;
+    if (triggeredRoundsRef.current.has(roundKey)) return;
+
+    let lastTick = performance.now();
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      const delta = Math.min(120, Math.max(0, now - lastTick));
+      lastTick = now;
+      roundFightElapsedRef.current += delta;
+
+      if (
+        roundFightElapsedRef.current >= TOASTY_DELAY_MS &&
+        !triggeredRoundsRef.current.has(roundKey)
+      ) {
+        triggeredRoundsRef.current.add(roundKey);
+        setToastyAnimKey((prev) => prev + 1);
+        setToastyVisible(true);
+        soundEngine.playToasty();
+        window.clearInterval(timer);
+
+        if (hideToastyTimerRef.current !== null) {
+          window.clearTimeout(hideToastyTimerRef.current);
+        }
+        hideToastyTimerRef.current = window.setTimeout(() => {
+          setToastyVisible(false);
+          hideToastyTimerRef.current = null;
+        }, TOASTY_DURATION_MS);
+      }
+    }, 50);
+
+    return () => window.clearInterval(timer);
+  }, [roundKey, snapshot.phase, snapshot.paused]);
 
   const triggerInstantAction = (action: CombatActionType) => {
     pointerTriggeredRef.current = performance.now();
@@ -535,6 +612,27 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Mortal Kombat style TOASTY! easter-egg popup */}
+      {toastyVisible && (
+        <div
+          key={toastyAnimKey}
+          aria-hidden="true"
+          className="animate-toasty pointer-events-none fixed right-[max(0px,env(safe-area-inset-right))] bottom-[212px] sm:bottom-[224px] md:bottom-[242px] short:bottom-[130px] z-20 flex items-end justify-end pr-1 sm:pr-2 select-none"
+        >
+          <div className="relative flex flex-col items-end">
+            <img
+              src={TOASTY_IMAGE_URL}
+              alt=""
+              draggable={false}
+              className="w-28 sm:w-36 md:w-44 short:w-24 h-auto object-contain drop-shadow-[0_10px_22px_rgba(0,0,0,0.85)]"
+            />
+            <div className="absolute -left-5 sm:-left-7 bottom-2 sm:bottom-3 -rotate-6 bg-gradient-to-b from-yellow-200 via-amber-400 to-orange-600 text-transparent bg-clip-text font-display italic font-black text-xl sm:text-2xl md:text-3xl short:text-lg tracking-wider drop-shadow-[0_3px_0_rgba(12,8,2,0.98)]">
+              TOASTY!
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Pause Modal */}
       {snapshot.paused && (

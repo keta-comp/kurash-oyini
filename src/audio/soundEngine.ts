@@ -1,7 +1,10 @@
+const TOASTY_AUDIO_URL = '/assets/aistudio/TOASTY__-_Sound_Effect_HD_a28d049f.mp3';
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private enabled = true;
   private volume = 0.7;
+  private toastyAudio: HTMLAudioElement | null = null;
 
   private ensureContext(): AudioContext | null {
     if (!this.enabled) return null;
@@ -20,10 +23,38 @@ class SoundEngine {
   public configure(enabled: boolean, volume: number): void {
     this.enabled = enabled;
     this.volume = Math.max(0, Math.min(1, volume));
+    if (this.toastyAudio) {
+      this.toastyAudio.volume = Math.min(1, this.volume * 0.95);
+    }
   }
 
   public unlock(): void {
     this.ensureContext();
+    this.preloadToasty();
+  }
+
+  public preloadToasty(): void {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
+    if (!this.toastyAudio) {
+      const audio = new Audio(TOASTY_AUDIO_URL);
+      audio.preload = 'auto';
+      audio.volume = Math.min(1, this.volume * 0.95);
+      this.toastyAudio = audio;
+    }
+  }
+
+  public playToasty(): void {
+    if (!this.enabled || typeof window === 'undefined' || typeof Audio === 'undefined') return;
+    this.preloadToasty();
+    if (!this.toastyAudio) return;
+    try {
+      this.toastyAudio.pause();
+      this.toastyAudio.currentTime = 0;
+      this.toastyAudio.volume = Math.min(1, this.volume * 0.95);
+      void this.toastyAudio.play().catch(() => {});
+    } catch {
+      // Ignore autoplay blocks cleanly
+    }
   }
 
   public playUiClick(): void {
