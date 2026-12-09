@@ -1,0 +1,881 @@
+import * as THREE from 'three';
+
+function finalizeColorTexture(canvas: HTMLCanvasElement, anisotropy: number): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function finalizeDataTexture(canvas: HTMLCanvasElement, anisotropy: number): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.anisotropy = anisotropy;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Draw authentic Karakalpak geometric diamond embroidery strip along a horizontal band.
+ */
+export function drawEmbroideryBand(
+  ctx: CanvasRenderingContext2D,
+  xStart: number,
+  y: number,
+  width: number,
+  height: number,
+  trimHex: string,
+): void {
+  ctx.fillStyle = '#1f1612';
+  ctx.fillRect(xStart, y, width, height);
+
+  // Outer gold piping
+  ctx.fillStyle = trimHex;
+  ctx.fillRect(xStart, y, width, 3);
+  ctx.fillRect(xStart, y + height - 3, width, 3);
+
+  const step = height;
+  for (let x = xStart + step * 0.5; x < xStart + width; x += step) {
+    const cy = y + height * 0.5;
+    const r = height * 0.36;
+
+    // Terracotta / crimson outer diamond
+    ctx.beginPath();
+    ctx.moveTo(x, cy - r);
+    ctx.lineTo(x + r, cy);
+    ctx.lineTo(x, cy + r);
+    ctx.lineTo(x - r, cy);
+    ctx.closePath();
+    ctx.fillStyle = '#c24124';
+    ctx.fill();
+    ctx.strokeStyle = trimHex;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Inner ivory/gold diamond core
+    ctx.beginPath();
+    ctx.moveTo(x, cy - r * 0.45);
+    ctx.lineTo(x + r * 0.45, cy);
+    ctx.lineTo(x, cy + r * 0.45);
+    ctx.lineTo(x - r * 0.45, cy);
+    ctx.closePath();
+    ctx.fillStyle = '#fef3c7';
+    ctx.fill();
+  }
+}
+
+/**
+ * Traditional Kurash Wrestling Mat (Gilam) with royal blue surface, crimson outer warning ring,
+ * wide golden-yellow combat ring, central blue combat arena with gold ring outline & subtle seams.
+ */
+export function createWrestlingMatTexture(anisotropy = 4): THREE.CanvasTexture {
+  const size = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  // Rich royal blue outer mat
+  const baseGrad = ctx.createRadialGradient(size / 2, size / 2, 120, size / 2, size / 2, size * 0.72);
+  baseGrad.addColorStop(0, '#235ab0');
+  baseGrad.addColorStop(0.6, '#1a458a');
+  baseGrad.addColorStop(1, '#123163');
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, size, size);
+
+  const cx = size / 2;
+  const cy = size / 2;
+
+  // Crimson outer warning ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, 456, 0, Math.PI * 2);
+  ctx.fillStyle = '#9f1d24';
+  ctx.fill();
+
+  // Subtle gold hairline separating warning ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, 404, 0, Math.PI * 2);
+  ctx.fillStyle = '#eab349';
+  ctx.fill();
+
+  // Wide golden-yellow inner combat ring
+  const yellowGrad = ctx.createRadialGradient(cx, cy, 240, cx, cy, 400);
+  yellowGrad.addColorStop(0, '#e3a835');
+  yellowGrad.addColorStop(1, '#c98a22');
+  ctx.beginPath();
+  ctx.arc(cx, cy, 396, 0, Math.PI * 2);
+  ctx.fillStyle = yellowGrad;
+  ctx.fill();
+
+  // Inner royal blue wrestling circle
+  const innerBlue = ctx.createRadialGradient(cx, cy, 20, cx, cy, 295);
+  innerBlue.addColorStop(0, '#265fb8');
+  innerBlue.addColorStop(1, '#1b478e');
+  ctx.beginPath();
+  ctx.arc(cx, cy, 292, 0, Math.PI * 2);
+  ctx.fillStyle = innerBlue;
+  ctx.fill();
+
+  // Crisp gold inner circle ring (like center ring in championship arena)
+  ctx.beginPath();
+  ctx.arc(cx, cy, 98, 0, Math.PI * 2);
+  ctx.strokeStyle = '#eab349';
+  ctx.lineWidth = 10;
+  ctx.stroke();
+
+  // Subtle Uzbek 8-pointed Girih star & rosette medallion inside center circle
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.strokeStyle = 'rgba(255, 224, 145, 0.28)';
+  ctx.lineWidth = 3.5;
+  ctx.strokeRect(-54, -54, 108, 108);
+  ctx.rotate(Math.PI / 4);
+  ctx.strokeRect(-54, -54, 108, 108);
+  ctx.strokeStyle = 'rgba(255, 224, 145, 0.2)';
+  ctx.lineWidth = 2.5;
+  for (let i = 0; i < 8; i++) {
+    ctx.rotate(Math.PI / 4);
+    ctx.beginPath();
+    ctx.moveTo(22, 0);
+    ctx.quadraticCurveTo(54, -20, 82, 0);
+    ctx.quadraticCurveTo(54, 20, 22, 0);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Subtle padded mat tile seam grid + vinyl surface grain
+  ctx.strokeStyle = 'rgba(8, 16, 36, 0.16)';
+  ctx.lineWidth = 2;
+  const tile = 128;
+  for (let i = tile; i < size; i += tile) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(size, i);
+    ctx.stroke();
+  }
+
+  // Outer gold safety perimeter line
+  ctx.strokeStyle = 'rgba(234, 179, 73, 0.65)';
+  ctx.lineWidth = 7;
+  ctx.strokeRect(18, 18, size - 36, size - 36);
+
+  return finalizeColorTexture(canvas, anisotropy);
+}
+
+/**
+ * Roughness & bump map pair for realistic cushioned vinyl Kurash mat (catches soft stadium reflections).
+ */
+export function createWrestlingMatSurfaceMaps(
+  anisotropy = 4,
+): { roughnessMap: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture } {
+  const size = 512;
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d')!;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bCtx = bumpCanvas.getContext('2d')!;
+
+  // Semi-matte vinyl baseline (~0.52 roughness) with subtle worn center sheen
+  const rg = rCtx.createRadialGradient(size / 2, size / 2, 20, size / 2, size / 2, size * 0.55);
+  rg.addColorStop(0, '#787878'); // slightly smoother center under overhead spotlight
+  rg.addColorStop(1, '#a8a8a8');
+  rCtx.fillStyle = rg;
+  rCtx.fillRect(0, 0, size, size);
+
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+
+  // Fine vinyl pebble grain
+  for (let i = 0; i < 4000; i++) {
+    const x = (i * 613) % size;
+    const y = (i * 389) % size;
+    bCtx.fillStyle = i % 2 === 0 ? 'rgba(155,155,155,0.28)' : 'rgba(105,105,105,0.28)';
+    bCtx.fillRect(x, y, 2, 2);
+    rCtx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)';
+    rCtx.fillRect(x, y, 3, 3);
+  }
+
+  // Tile seam grooves
+  bCtx.strokeStyle = '#3c3c3c';
+  bCtx.lineWidth = 2;
+  for (let i = 64; i < size; i += 64) {
+    bCtx.beginPath();
+    bCtx.moveTo(i, 0);
+    bCtx.lineTo(i, size);
+    bCtx.stroke();
+    bCtx.beginPath();
+    bCtx.moveTo(0, i);
+    bCtx.lineTo(size, i);
+    bCtx.stroke();
+  }
+
+  return {
+    roughnessMap: finalizeDataTexture(roughCanvas, anisotropy),
+    bumpMap: finalizeDataTexture(bumpCanvas, anisotropy),
+  };
+}
+
+/**
+ * Carved dark walnut/obsidian balustrade fence texture with golden Karakalpak scrollwork ornament.
+ */
+export function createBalustradeMaps(
+  anisotropy = 4,
+): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture } {
+  const w = 1024;
+  const h = 256;
+  const diffCanvas = document.createElement('canvas');
+  diffCanvas.width = w;
+  diffCanvas.height = h;
+  const ctx = diffCanvas.getContext('2d')!;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = w;
+  bumpCanvas.height = h;
+  const bCtx = bumpCanvas.getContext('2d')!;
+
+  // Deep royal navy-ebony wood panel
+  ctx.fillStyle = '#141c2e';
+  ctx.fillRect(0, 0, w, h);
+  bCtx.fillStyle = '#686868';
+  bCtx.fillRect(0, 0, w, h);
+
+  // Top & bottom molded gold rails
+  const railGrad = ctx.createLinearGradient(0, 0, 0, 28);
+  railGrad.addColorStop(0, '#f8d46c');
+  railGrad.addColorStop(0.5, '#c88c24');
+  railGrad.addColorStop(1, '#7a5210');
+  ctx.fillStyle = railGrad;
+  ctx.fillRect(0, 0, w, 24);
+  ctx.fillRect(0, h - 22, w, 22);
+
+  bCtx.fillStyle = '#d4d4d4';
+  bCtx.fillRect(0, 0, w, 24);
+  bCtx.fillRect(0, h - 22, w, 22);
+
+  // Recessed dark border band
+  ctx.fillStyle = '#0d1322';
+  ctx.fillRect(0, 28, w, h - 54);
+
+  // Repeating Karakalpak carved "múyiz" (ram's horn) scrollwork & diamond lattice in burnished gold
+  const drawScrollMotif = (targetCtx: CanvasRenderingContext2D, stroke: string, lw: number) => {
+    targetCtx.strokeStyle = stroke;
+    targetCtx.lineWidth = lw;
+    targetCtx.lineCap = 'round';
+    targetCtx.lineJoin = 'round';
+    const segW = 128;
+    for (let x0 = 0; x0 < w; x0 += segW) {
+      const cx = x0 + segW * 0.5;
+      const cy = h * 0.52;
+
+      // Central diamond frame
+      targetCtx.beginPath();
+      targetCtx.moveTo(cx, cy - 58);
+      targetCtx.lineTo(cx + 48, cy);
+      targetCtx.lineTo(cx, cy + 58);
+      targetCtx.lineTo(cx - 48, cy);
+      targetCtx.closePath();
+      targetCtx.stroke();
+
+      // Inner diamond
+      targetCtx.beginPath();
+      targetCtx.moveTo(cx, cy - 30);
+      targetCtx.lineTo(cx + 24, cy);
+      targetCtx.lineTo(cx, cy + 30);
+      targetCtx.lineTo(cx - 24, cy);
+      targetCtx.closePath();
+      targetCtx.stroke();
+
+      // Flanking horn spirals (Karakalpak Qoshqar Múyiz motif)
+      for (const s of [-1, 1]) {
+        targetCtx.beginPath();
+        targetCtx.moveTo(cx + s * 32, cy - 36);
+        targetCtx.bezierCurveTo(cx + s * 58, cy - 72, cx + s * 66, cy - 18, cx + s * 46, cy - 18);
+        targetCtx.moveTo(cx + s * 32, cy + 36);
+        targetCtx.bezierCurveTo(cx + s * 58, cy + 72, cx + s * 66, cy + 18, cx + s * 46, cy + 18);
+        targetCtx.stroke();
+      }
+    }
+  };
+
+  drawScrollMotif(ctx, '#d99e32', 7);
+  drawScrollMotif(ctx, '#fbe192', 2.4);
+  drawScrollMotif(bCtx, '#ececec', 7);
+
+  const map = finalizeColorTexture(diffCanvas, anisotropy);
+  map.wrapS = THREE.RepeatWrapping;
+  map.repeat.set(4, 1);
+
+  const bumpMap = finalizeDataTexture(bumpCanvas, anisotropy);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.repeat.set(4, 1);
+
+  return { map, bumpMap };
+}
+
+/**
+ * Traditional white Karakalpak yurt (Qara Úy) felt texture with vertical ribbing & kerege lattice bump.
+ */
+export function createYurtFeltMaps(
+  anisotropy = 4,
+): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture } {
+  const size = 512;
+  const diffCanvas = document.createElement('canvas');
+  diffCanvas.width = size;
+  diffCanvas.height = size;
+  const ctx = diffCanvas.getContext('2d')!;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bCtx = bumpCanvas.getContext('2d')!;
+
+  // Warm natural sheep-wool felt white/ivory
+  ctx.fillStyle = '#e8dfd2';
+  ctx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+
+  // Subtle vertical felt panel seams & shadow folds
+  const panels = 16;
+  const pw = size / panels;
+  for (let i = 0; i < panels; i++) {
+    const x = i * pw;
+    const g = ctx.createLinearGradient(x, 0, x + pw, 0);
+    g.addColorStop(0, 'rgba(70, 52, 38, 0.16)');
+    g.addColorStop(0.15, 'rgba(255, 250, 240, 0.12)');
+    g.addColorStop(0.85, 'rgba(255, 250, 240, 0.06)');
+    g.addColorStop(1, 'rgba(70, 52, 38, 0.16)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 0, pw, size);
+
+    // Structural uwıq / seam ridge in bump
+    bCtx.fillStyle = '#b8b8b8';
+    bCtx.fillRect(x, 0, 4, size);
+  }
+
+  // Subtle underlying diamond kerege lattice impression
+  ctx.strokeStyle = 'rgba(110, 88, 66, 0.09)';
+  ctx.lineWidth = 2;
+  bCtx.strokeStyle = 'rgba(180, 180, 180, 0.35)';
+  bCtx.lineWidth = 3;
+  for (let i = -size; i < size * 2; i += 48) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + size, size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(i, size);
+    ctx.lineTo(i + size, 0);
+    ctx.stroke();
+
+    bCtx.beginPath();
+    bCtx.moveTo(i, 0);
+    bCtx.lineTo(i + size, size);
+    bCtx.stroke();
+    bCtx.beginPath();
+    bCtx.moveTo(i, size);
+    bCtx.lineTo(i + size, 0);
+    bCtx.stroke();
+  }
+
+  // Red & gold traditional basqur trim strip near top edge
+  drawEmbroideryBand(ctx, 0, 18, size, 42, '#eab349');
+
+  const map = finalizeColorTexture(diffCanvas, anisotropy);
+  map.wrapS = THREE.RepeatWrapping;
+  const bumpMap = finalizeDataTexture(bumpCanvas, anisotropy);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  return { map, bumpMap };
+}
+
+/**
+ * Carved wooden double-door (Esik) texture for the Karakalpak Yurt.
+ */
+export function createYurtDoorTexture(anisotropy = 4): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#5b341a';
+  ctx.fillRect(0, 0, size, size);
+
+  // Outer carved frame
+  ctx.strokeStyle = '#331a0b';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(7, 7, size - 14, size - 14);
+
+  // Gold brass trim line
+  ctx.strokeStyle = '#d49a34';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(18, 18, size - 36, size - 36);
+
+  // Center double-door seam
+  ctx.fillStyle = '#241106';
+  ctx.fillRect(size / 2 - 3, 18, 6, size - 36);
+
+  // Recessed leaf panels + ring handles
+  for (const side of [-1, 1]) {
+    const px = side === -1 ? 30 : size / 2 + 14;
+    const pw = size / 2 - 44;
+    ctx.fillStyle = '#472712';
+    ctx.fillRect(px, 34, pw, 86);
+    ctx.fillRect(px, 134, pw, 88);
+    ctx.strokeStyle = '#c48a28';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(px, 34, pw, 86);
+    ctx.strokeRect(px, 134, pw, 88);
+
+    // Brass ring handle
+    const hx = side === -1 ? size / 2 - 14 : size / 2 + 14;
+    ctx.beginPath();
+    ctx.arc(hx, 132, 7, 0, Math.PI * 2);
+    ctx.strokeStyle = '#f5cb5c';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  return finalizeColorTexture(canvas, anisotropy);
+}
+
+/**
+ * Overhead illuminated stadium crest banner ("MILLIY KURASH") hanging behind the mat.
+ */
+export function createArenaCrestBannerTexture(anisotropy = 4): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 384;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  // Deep royal arena navy with radial spotlight glow behind title
+  const bg = ctx.createRadialGradient(w / 2, h * 0.45, 40, w / 2, h * 0.5, w * 0.55);
+  bg.addColorStop(0, '#182b52');
+  bg.addColorStop(0.65, '#0d172e');
+  bg.addColorStop(1, '#070c1a');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Ornate gold double-line shield border
+  ctx.strokeStyle = '#d49a34';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(18, 18, w - 36, h - 36);
+  ctx.strokeStyle = 'rgba(255, 226, 148, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(30, 30, w - 60, h - 60);
+
+  // Stylized gold emblem crown / wrestling arch above text
+  ctx.save();
+  ctx.translate(w / 2, 108);
+  const crownGrad = ctx.createLinearGradient(0, -52, 0, 20);
+  crownGrad.addColorStop(0, '#fff3c4');
+  crownGrad.addColorStop(0.55, '#eab349');
+  crownGrad.addColorStop(1, '#9a6012');
+  ctx.fillStyle = crownGrad;
+
+  // Center jewel crest & symmetrical horns
+  ctx.beginPath();
+  ctx.moveTo(0, -54);
+  ctx.lineTo(18, -18);
+  ctx.lineTo(54, -38);
+  ctx.lineTo(42, 4);
+  ctx.lineTo(-42, 4);
+  ctx.lineTo(-54, -38);
+  ctx.lineTo(-18, -18);
+  ctx.closePath();
+  ctx.fill();
+
+  // Laurel wings flanking crest
+  ctx.strokeStyle = '#eab349';
+  ctx.lineWidth = 4;
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(s * 54, 4);
+    ctx.quadraticCurveTo(s * 120, -4, s * 165, -24);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Main Gold Title: "MILLIY KURASH"
+  const textGrad = ctx.createLinearGradient(0, 148, 0, 245);
+  textGrad.addColorStop(0, '#fff5cc');
+  textGrad.addColorStop(0.45, '#f2bd4e');
+  textGrad.addColorStop(1, '#a86914');
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 80px Georgia, "Times New Roman", serif';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = textGrad;
+  ctx.fillText('MILLIY KURASH', w / 2, 204);
+
+  ctx.shadowBlur = 0;
+  ctx.font = '600 22px sans-serif';
+  ctx.fillStyle = 'rgba(248, 221, 152, 0.88)';
+  ctx.fillText('O‘ZBEKISTON KURASH CHEMPIONATI', w / 2, 278);
+
+  // Ornamental gold divider line
+  const divGrad = ctx.createLinearGradient(180, 0, w - 180, 0);
+  divGrad.addColorStop(0, 'rgba(234, 179, 73, 0)');
+  divGrad.addColorStop(0.5, 'rgba(234, 179, 73, 0.9)');
+  divGrad.addColorStop(1, 'rgba(234, 179, 73, 0)');
+  ctx.fillStyle = divGrad;
+  ctx.fillRect(180, 248, w - 360, 3);
+
+  return finalizeColorTexture(canvas, anisotropy);
+}
+
+/**
+ * Heavy quilted Kurash Chapan fabric texture with Karakalpak diamond border embroidery.
+ */
+export function createChapanTexture(
+  baseHex: string,
+  trimHex: string,
+  anisotropy = 4,
+): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, size, size);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth = 1.5;
+  for (let i = -size; i < size * 2; i += 18) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + size, size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(i, size);
+    ctx.lineTo(i + size, 0);
+    ctx.stroke();
+  }
+
+  const grad = ctx.createLinearGradient(0, 0, size, 0);
+  grad.addColorStop(0, 'rgba(0,0,0,0.16)');
+  grad.addColorStop(0.25, 'rgba(255,255,255,0.05)');
+  grad.addColorStop(0.5, 'rgba(0,0,0,0.08)');
+  grad.addColorStop(0.75, 'rgba(255,255,255,0.05)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.16)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  drawEmbroideryBand(ctx, 0, size - 52, size, 38, trimHex);
+
+  return finalizeColorTexture(canvas, anisotropy);
+}
+
+/**
+ * Ornate upper-back diamond Karakalpak embroidery medallion.
+ */
+export function createChapanBackTexture(
+  baseHex: string,
+  trimHex: string,
+  anisotropy = 4,
+): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, size, size);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.055)';
+  ctx.lineWidth = 1.5;
+  for (let i = -size; i < size * 2; i += 18) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + size, size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(i, size);
+    ctx.lineTo(i + size, 0);
+    ctx.stroke();
+  }
+
+  const cx = size * 0.5;
+  const cy = size * 0.36;
+  ctx.save();
+  ctx.translate(cx, cy);
+  for (let layer = 3; layer >= 1; layer--) {
+    const r = layer * 36;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 1.25);
+    ctx.lineTo(r, 0);
+    ctx.lineTo(0, r * 1.25);
+    ctx.lineTo(-r, 0);
+    ctx.closePath();
+    ctx.fillStyle = layer === 3 ? '#c24124' : layer === 2 ? '#1e3a8a' : trimHex;
+    ctx.fill();
+    ctx.strokeStyle = '#fef3c7';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  drawEmbroideryBand(ctx, 0, size - 52, size, 38, trimHex);
+  return finalizeColorTexture(canvas, anisotropy);
+}
+
+/**
+ * Sculpted anatomical skin texture with subtle pectoral, clavicle, and abdominal shading.
+ */
+export function createSkinMuscleTexture(skinHex: string, anisotropy = 4): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = skinHex;
+  ctx.fillRect(0, 0, size, size);
+
+  const centerLine = ctx.createLinearGradient(size * 0.42, 0, size * 0.58, 0);
+  centerLine.addColorStop(0, 'rgba(90, 42, 22, 0)');
+  centerLine.addColorStop(0.5, 'rgba(90, 42, 22, 0.22)');
+  centerLine.addColorStop(1, 'rgba(90, 42, 22, 0)');
+  ctx.fillStyle = centerLine;
+  ctx.fillRect(0, size * 0.18, size, size * 0.65);
+
+  ctx.strokeStyle = 'rgba(85, 38, 18, 0.26)';
+  ctx.lineWidth = 7;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(size * 0.18, size * 0.36);
+  ctx.quadraticCurveTo(size * 0.33, size * 0.41, size * 0.47, size * 0.36);
+  ctx.moveTo(size * 0.82, size * 0.36);
+  ctx.quadraticCurveTo(size * 0.67, size * 0.41, size * 0.53, size * 0.36);
+  ctx.stroke();
+
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(85, 38, 18, 0.17)';
+  for (let row = 0; row < 3; row++) {
+    const y = size * (0.48 + row * 0.085);
+    ctx.beginPath();
+    ctx.moveTo(size * 0.37, y);
+    ctx.quadraticCurveTo(size * 0.44, y + 8, size * 0.49, y);
+    ctx.moveTo(size * 0.63, y);
+    ctx.quadraticCurveTo(size * 0.56, y + 8, size * 0.51, y);
+    ctx.stroke();
+  }
+
+  return finalizeColorTexture(canvas, anisotropy);
+}
+
+/**
+ * Off-white heavy cotton shalbar trousers texture with subtle fold shading.
+ */
+export function createTrouserTexture(anisotropy = 4): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#ece9df';
+  ctx.fillRect(0, 0, size, size);
+
+  for (let x = 0; x < size; x += 28) {
+    const g = ctx.createLinearGradient(x, 0, x + 28, 0);
+    g.addColorStop(0, 'rgba(0,0,0,0.06)');
+    g.addColorStop(0.5, 'rgba(255,255,255,0.08)');
+    g.addColorStop(1, 'rgba(0,0,0,0.05)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 0, 28, size);
+  }
+  ctx.fillStyle = 'rgba(0,0,0,0.08)';
+  ctx.fillRect(0, size - 14, size, 14);
+
+  return finalizeColorTexture(canvas, anisotropy);
+}
+
+/**
+ * Karakalpakstan / Uzbekistan inspired flag banner texture.
+ */
+export function createFlagTexture(variant: 'kaa' | 'uzb', anisotropy = 4): THREE.CanvasTexture {
+  const w = 512;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  if (variant === 'kaa') {
+    ctx.fillStyle = '#0072ce';
+    ctx.fillRect(0, 0, w, 78);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 78, w, 6);
+    ctx.fillStyle = '#d82b2b';
+    ctx.fillRect(0, 84, w, 5);
+    ctx.fillStyle = '#d4a024';
+    ctx.fillRect(0, 89, w, 78);
+    ctx.fillStyle = '#d82b2b';
+    ctx.fillRect(0, 167, w, 5);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 172, w, 6);
+    ctx.fillStyle = '#1b8a44';
+    ctx.fillRect(0, 178, w, 78);
+  } else {
+    ctx.fillStyle = '#0099b5';
+    ctx.fillRect(0, 0, w, 80);
+    ctx.fillStyle = '#ce1126';
+    ctx.fillRect(0, 80, w, 8);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 88, w, 80);
+    ctx.fillStyle = '#ce1126';
+    ctx.fillRect(0, 168, w, 8);
+    ctx.fillStyle = '#1eb53a';
+    ctx.fillRect(0, 176, w, 80);
+  }
+
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(62, 40, 18, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = variant === 'kaa' ? '#0072ce' : '#0099b5';
+  ctx.beginPath();
+  ctx.arc(68, 40, 15, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  for (let i = 0; i < 5; i++) {
+    ctx.beginPath();
+    ctx.arc(96 + i * 16, 30 + (i % 2) * 14, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Subtle fabric fold shading across the flag
+  for (let x = 0; x < w; x += 64) {
+    const fg = ctx.createLinearGradient(x, 0, x + 64, 0);
+    fg.addColorStop(0, 'rgba(0,0,0,0.08)');
+    fg.addColorStop(0.5, 'rgba(255,255,255,0.06)');
+    fg.addColorStop(1, 'rgba(0,0,0,0.08)');
+    ctx.fillStyle = fg;
+    ctx.fillRect(x, 0, 64, h);
+  }
+
+  return finalizeColorTexture(canvas, anisotropy);
+}
+
+/**
+ * Terracotta carved brick & Samarkand turquoise majolica tile texture for Registon Pishtaq arch.
+ */
+export function createBrickArchTexture(anisotropy = 4): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#b48a5e';
+  ctx.fillRect(0, 0, size, size);
+
+  const rows = 18;
+  const cols = 9;
+  const rh = size / rows;
+  const cw = size / cols;
+  for (let r = 0; r < rows; r++) {
+    const offset = (r % 2) * (cw / 2);
+    for (let c = -1; c <= cols; c++) {
+      const shade = 158 + ((r * 17 + c * 31) % 34);
+      ctx.fillStyle = `rgb(${shade}, ${Math.floor(shade * 0.77)}, ${Math.floor(shade * 0.54)})`;
+      ctx.fillRect(c * cw + offset + 2, r * rh + 2, cw - 4, rh - 4);
+    }
+  }
+
+  // Twin Samarkand cobalt & turquoise majolica tile bands with golden girih stars
+  for (const bandY of [36, 224, 412]) {
+    ctx.fillStyle = '#0f3d5e';
+    ctx.fillRect(0, bandY, size, 42);
+    ctx.fillStyle = '#0891b2';
+    ctx.fillRect(0, bandY + 5, size, 32);
+    ctx.strokeStyle = '#f5cb5c';
+    ctx.lineWidth = 2.4;
+    for (let x = 20; x < size; x += 40) {
+      ctx.strokeRect(x - 10, bandY + 11, 20, 20);
+      ctx.save();
+      ctx.translate(x, bandY + 21);
+      ctx.rotate(Math.PI / 4);
+      ctx.strokeRect(-7, -7, 14, 14);
+      ctx.restore();
+    }
+  }
+
+  return finalizeColorTexture(canvas, anisotropy);
+}
+
+/**
+ * Generates an atmospheric gradient sky dome texture for outdoor arenas.
+ */
+export function createSkyDomeTexture(
+  topHex: string,
+  midHex: string,
+  horizonHex: string,
+  anisotropy = 4,
+): THREE.CanvasTexture {
+  const w = 512;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, topHex);
+  g.addColorStop(0.45, midHex);
+  g.addColorStop(0.75, horizonHex);
+  g.addColorStop(1, horizonHex);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle soft atmospheric cloud streaks
+  for (let i = 0; i < 18; i++) {
+    const cx = ((i * 97) % w);
+    const cy = 62 + ((i * 29) % 70);
+    const cg = ctx.createRadialGradient(cx, cy, 4, cx, cy, 70);
+    cg.addColorStop(0, 'rgba(255, 240, 210, 0.08)');
+    cg.addColorStop(1, 'rgba(255, 240, 210, 0)');
+    ctx.fillStyle = cg;
+    ctx.fillRect(cx - 70, cy - 28, 140, 56);
+  }
+
+  return finalizeColorTexture(canvas, anisotropy);
+}
+
+/**
+ * Soft radial contact shadow placed under fighters & props.
+ */
+export function createContactShadowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 6, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0.58)');
+  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.24)');
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}

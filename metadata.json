@@ -1,0 +1,8 @@
+{
+  "name": "Milliy Kurash",
+  "description": "O‘zbek milliy kurash o‘yini — 3D arena bellashuvi, polvonlar va turnir.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

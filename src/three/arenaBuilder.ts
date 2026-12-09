@@ -1,0 +1,1340 @@
+import * as THREE from 'three';
+import { ArenaId } from '../types/game';
+import {
+  createArenaCrestBannerTexture,
+  createBalustradeMaps,
+  createBrickArchTexture,
+  createContactShadowTexture,
+  createFlagTexture,
+  createSkyDomeTexture,
+  createWrestlingMatSurfaceMaps,
+  createWrestlingMatTexture,
+  createYurtDoorTexture,
+  createYurtFeltMaps,
+} from './textures';
+
+export interface ArenaSceneHandle {
+  group: THREE.Group;
+  update: (time: number) => void;
+  dispose: () => void;
+}
+
+export const MAT_RADIUS = 5.6;
+
+export function buildArenaEnvironment(
+  arenaId: ArenaId,
+  scene: THREE.Scene,
+  anisotropy: number,
+  isSoftwareGl: boolean,
+): ArenaSceneHandle {
+  const group = new THREE.Group();
+  const geos: THREE.BufferGeometry[] = [];
+  const mats: THREE.Material[] = [];
+  const texs: THREE.Texture[] = [];
+
+  const track = <T extends THREE.BufferGeometry>(g: T): T => {
+    geos.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    mats.push(m);
+    return m;
+  };
+
+  // Shared Wrestling Mat Platform (cushioned vinyl Kurash Gilam at y=0)
+  const matTex = createWrestlingMatTexture(anisotropy);
+  const matSurfMaps = createWrestlingMatSurfaceMaps(anisotropy);
+  texs.push(matTex, matSurfMaps.roughnessMap, matSurfMaps.bumpMap);
+
+  const matSurfaceGeo = track(new THREE.BoxGeometry(12.4, 0.22, 12.4));
+  const matSurfaceMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: matTex,
+      roughnessMap: matSurfMaps.roughnessMap,
+      bumpMap: matSurfMaps.bumpMap,
+      bumpScale: 0.008,
+      roughness: 0.56,
+      metalness: 0.08,
+      envMapIntensity: 0.85,
+    }),
+  );
+  const matSurface = new THREE.Mesh(matSurfaceGeo, matSurfaceMat);
+  matSurface.position.y = -0.11;
+  matSurface.receiveShadow = true;
+  group.add(matSurface);
+
+  // Raised padded apron + metallic gold perimeter trim
+  const rimGeo = track(new THREE.BoxGeometry(12.85, 0.16, 12.85));
+  const rimMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#172033',
+      roughness: 0.42,
+      metalness: 0.48,
+    }),
+  );
+  const rim = new THREE.Mesh(rimGeo, rimMat);
+  rim.position.y = -0.17;
+  rim.receiveShadow = true;
+  group.add(rim);
+
+  const goldTrimGeo = track(new THREE.BoxGeometry(12.56, 0.04, 12.56));
+  const goldTrimMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#d49a34',
+      roughness: 0.28,
+      metalness: 0.82,
+    }),
+  );
+  const goldTrim = new THREE.Mesh(goldTrimGeo, goldTrimMat);
+  goldTrim.position.y = -0.095;
+  group.add(goldTrim);
+
+  // Shared contact shadow texture
+  const contactTex = createContactShadowTexture();
+  texs.push(contactTex);
+  const contactMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: contactTex,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+    }),
+  );
+
+  // Animated handles
+  const flags: THREE.Mesh[] = [];
+  const torchLights: THREE.PointLight[] = [];
+  const crowdGroups: Array<{
+    armL: THREE.InstancedMesh;
+    armR: THREE.InstancedMesh;
+    head: THREE.InstancedMesh;
+    hair: THREE.InstancedMesh;
+  }> = [];
+  const dummy = new THREE.Object3D();
+
+  const addSkyDome = (topHex: string, midHex: string, horizonHex: string) => {
+    const skyTex = createSkyDomeTexture(topHex, midHex, horizonHex, anisotropy);
+    texs.push(skyTex);
+    const skyGeo = track(new THREE.SphereGeometry(72, 32, 18));
+    const skyMat = trackMat(
+      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false }),
+    );
+    const sky = new THREE.Mesh(skyGeo, skyMat);
+    group.add(sky);
+  };
+
+  const addFlagBanner = (x: number, y: number, z: number, variant: 'kaa' | 'uzb', scale = 1) => {
+    const fTex = createFlagTexture(variant, anisotropy);
+    texs.push(fTex);
+    const poleGeo = track(new THREE.CylinderGeometry(0.055, 0.075, 6.8 * scale, 10));
+    const poleMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#d4af37', metalness: 0.86, roughness: 0.22 }),
+    );
+    const pole = new THREE.Mesh(poleGeo, poleMat);
+    pole.position.set(x, y + 3.4 * scale, z);
+    group.add(pole);
+
+    // Finial gold sphere cap
+    const capGeo = track(new THREE.SphereGeometry(0.11 * scale, 10, 10));
+    const cap = new THREE.Mesh(capGeo, poleMat);
+    cap.position.set(x, y + 6.84 * scale, z);
+    group.add(cap);
+
+    const flagGeo = track(new THREE.PlaneGeometry(3.5 * scale, 1.75 * scale, 14, 4));
+    const flagMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: fTex,
+        side: THREE.DoubleSide,
+        roughness: 0.68,
+        metalness: 0.04,
+      }),
+    );
+    const flag = new THREE.Mesh(flagGeo, flagMat);
+    flag.position.set(x + 1.76 * scale, y + 5.75 * scale, z);
+    flag.userData.baseX = flag.position.x;
+    group.add(flag);
+    flags.push(flag);
+  };
+
+  /**
+   * Builds a richly sculpted traditional Karakalpak Yurt (Qara Úy) with curved dome,
+   * wooden shańıraq crown ring, kerege/felt bump textures, crimson basqur bands & carved door.
+   */
+  const addDetailedYurt = (x: number, y: number, z: number, scale = 1, rotY = 0) => {
+    const yurtFeltMaps = createYurtFeltMaps(anisotropy);
+    const yurtDoorTex = createYurtDoorTexture(anisotropy);
+    texs.push(yurtFeltMaps.map, yurtFeltMaps.bumpMap, yurtDoorTex);
+
+    const yurtGroup = new THREE.Group();
+    yurtGroup.position.set(x, y, z);
+    yurtGroup.rotation.y = rotY;
+    yurtGroup.scale.setScalar(scale);
+
+    const feltMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: yurtFeltMaps.map,
+        bumpMap: yurtFeltMaps.bumpMap,
+        bumpScale: 0.025,
+        roughness: 0.88,
+        metalness: 0.02,
+      }),
+    );
+    const darkWoodMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#4c2b16',
+        roughness: 0.68,
+        metalness: 0.12,
+      }),
+    );
+    const bandMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#9e1c24',
+        roughness: 0.72,
+        metalness: 0.08,
+      }),
+    );
+    const goldBandMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#d49a34',
+        roughness: 0.35,
+        metalness: 0.78,
+      }),
+    );
+
+    // Contact shadow under yurt base
+    const shadowGeo = track(new THREE.PlaneGeometry(8.6, 8.6));
+    const shadow = new THREE.Mesh(shadowGeo, contactMat);
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.015;
+    yurtGroup.add(shadow);
+
+    // Stone plinth foundation
+    const plinthGeo = track(new THREE.CylinderGeometry(3.48, 3.62, 0.18, 32));
+    const plinthMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#3b332d', roughness: 0.9, metalness: 0.05 }),
+    );
+    const plinth = new THREE.Mesh(plinthGeo, plinthMat);
+    plinth.position.y = 0.09;
+    yurtGroup.add(plinth);
+
+    // Lower cylindrical lattice wall (kerege)
+    const wallGeo = track(new THREE.CylinderGeometry(3.4, 3.44, 1.95, 32, 1, true));
+    const wall = new THREE.Mesh(wallGeo, feltMat);
+    wall.position.y = 1.12;
+    wall.castShadow = !isSoftwareGl;
+    wall.receiveShadow = true;
+    yurtGroup.add(wall);
+
+    // Authentic curved domed roof profile (LatheGeometry along uwıq curve)
+    const domePts: THREE.Vector2[] = [
+      new THREE.Vector2(3.46, 2.08),
+      new THREE.Vector2(3.38, 2.38),
+      new THREE.Vector2(3.05, 2.86),
+      new THREE.Vector2(2.45, 3.34),
+      new THREE.Vector2(1.72, 3.74),
+      new THREE.Vector2(0.92, 4.02),
+      new THREE.Vector2(0.76, 4.08),
+    ];
+    const domeGeo = track(new THREE.LatheGeometry(domePts, 32));
+    const dome = new THREE.Mesh(domeGeo, feltMat);
+    dome.castShadow = !isSoftwareGl;
+    yurtGroup.add(dome);
+
+    // Traditional crimson Basqur tension bands + gold trim rings
+    const waistBandGeo = track(new THREE.CylinderGeometry(3.46, 3.46, 0.24, 32, 1, true));
+    const waistBand = new THREE.Mesh(waistBandGeo, bandMat);
+    waistBand.position.y = 1.98;
+    yurtGroup.add(waistBand);
+
+    const upperBandGeo = track(new THREE.CylinderGeometry(3.47, 3.47, 0.06, 32, 1, true));
+    const upperBand = new THREE.Mesh(upperBandGeo, goldBandMat);
+    upperBand.position.y = 2.12;
+    yurtGroup.add(upperBand);
+
+    const lowerRimGeo = track(new THREE.CylinderGeometry(3.48, 3.48, 0.06, 32, 1, true));
+    const lowerRim = new THREE.Mesh(lowerRimGeo, goldBandMat);
+    lowerRim.position.y = 1.84;
+    yurtGroup.add(lowerRim);
+
+    // Ribbed roof seams (16 slender wooden uwıq external rib strips for crisp dome definition)
+    const ribGeo = track(new THREE.BoxGeometry(0.045, 2.25, 0.045));
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const rib = new THREE.Mesh(ribGeo, bandMat);
+      rib.position.set(Math.sin(a) * 2.18, 3.12, Math.cos(a) * 2.18);
+      rib.rotation.y = a;
+      rib.rotation.x = -0.82;
+      yurtGroup.add(rib);
+    }
+
+    // Wooden Shańıraq skylight crown at apex
+    const shaniraqRingGeo = track(new THREE.TorusGeometry(0.78, 0.08, 10, 24));
+    const shaniraqRing = new THREE.Mesh(shaniraqRingGeo, darkWoodMat);
+    shaniraqRing.rotation.x = Math.PI / 2;
+    shaniraqRing.position.y = 4.12;
+    yurtGroup.add(shaniraqRing);
+
+    const shaniraqCapGeo = track(new THREE.CylinderGeometry(0.76, 0.76, 0.06, 20));
+    const shaniraqGlowMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#2b190d',
+        emissive: '#f59e0b',
+        emissiveIntensity: 0.25,
+        roughness: 0.6,
+      }),
+    );
+    const shaniraqCap = new THREE.Mesh(shaniraqCapGeo, shaniraqGlowMat);
+    shaniraqCap.position.y = 4.1;
+    yurtGroup.add(shaniraqCap);
+
+    const strutGeo = track(new THREE.BoxGeometry(1.48, 0.06, 0.06));
+    for (let k = 0; k < 4; k++) {
+      const strut = new THREE.Mesh(strutGeo, darkWoodMat);
+      strut.position.y = 4.15;
+      strut.rotation.y = (k * Math.PI) / 4;
+      yurtGroup.add(strut);
+    }
+
+    // Carved Wooden Double Door Portal (Esik) + Threshold Steps
+    const portalFrameGeo = track(new THREE.BoxGeometry(1.52, 1.98, 0.42));
+    const portalFrame = new THREE.Mesh(portalFrameGeo, darkWoodMat);
+    portalFrame.position.set(0, 1.06, 3.36);
+    yurtGroup.add(portalFrame);
+
+    const doorPanelGeo = track(new THREE.PlaneGeometry(1.22, 1.74));
+    const doorPanelMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: yurtDoorTex,
+        roughness: 0.62,
+        metalness: 0.14,
+      }),
+    );
+    const doorPanel = new THREE.Mesh(doorPanelGeo, doorPanelMat);
+    doorPanel.position.set(0, 1.04, 3.58);
+    yurtGroup.add(doorPanel);
+
+    const doorLintelGeo = track(new THREE.BoxGeometry(1.72, 0.16, 0.56));
+    const doorLintel = new THREE.Mesh(doorLintelGeo, goldBandMat);
+    doorLintel.position.set(0, 2.08, 3.38);
+    yurtGroup.add(doorLintel);
+
+    const stepGeo = track(new THREE.BoxGeometry(1.7, 0.14, 0.55));
+    const step = new THREE.Mesh(stepGeo, plinthMat);
+    step.position.set(0, 0.07, 3.65);
+    yurtGroup.add(step);
+
+    group.add(yurtGroup);
+  };
+
+  /**
+   * Builds anatomically proportioned 3D human spectators (Sculpted Torso & Neck + Jawed Head + Hair +
+   * Dual Articulated Arms + Seated/Standing Trousers) using 6 GPU InstancedMesh layers.
+   */
+  const addArticulatedCrowd = (
+    positions: Array<{ x: number; y: number; z: number; rotY: number; scale: number; seated?: boolean }>,
+  ) => {
+    const count = positions.length;
+    if (count === 0) return;
+
+    // Anatomically contoured human upper torso + shoulders + neck
+    const torsoPts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.145, 0.02),
+      new THREE.Vector2(0.158, 0.14),
+      new THREE.Vector2(0.186, 0.30),
+      new THREE.Vector2(0.198, 0.39),
+      new THREE.Vector2(0.125, 0.44),
+      new THREE.Vector2(0.062, 0.47),
+      new THREE.Vector2(0.056, 0.54),
+      new THREE.Vector2(0.0, 0.545),
+    ];
+    const torsoGeo = track(new THREE.LatheGeometry(torsoPts, 14));
+
+    // Sculpted human head (chin/jaw -> cheeks -> forehead -> crown)
+    const headPts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.052, 0.015),
+      new THREE.Vector2(0.076, 0.055),
+      new THREE.Vector2(0.086, 0.115),
+      new THREE.Vector2(0.082, 0.175),
+      new THREE.Vector2(0.052, 0.215),
+      new THREE.Vector2(0.0, 0.228),
+    ];
+    const headGeo = track(new THREE.LatheGeometry(headPts, 14));
+
+    // Natural hair cap covering temples & crown
+    const hairPts = [
+      new THREE.Vector2(0.084, 0.095),
+      new THREE.Vector2(0.092, 0.135),
+      new THREE.Vector2(0.088, 0.185),
+      new THREE.Vector2(0.056, 0.224),
+      new THREE.Vector2(0.0, 0.236),
+    ];
+    const hairGeo = track(new THREE.LatheGeometry(hairPts, 14));
+
+    // Separate natural left & right arms
+    const armGeo = track(new THREE.CapsuleGeometry(0.044, 0.26, 4, 8));
+    // Lower body trousers (seated lap or standing legs block)
+    const legsGeo = track(new THREE.CapsuleGeometry(0.13, 0.26, 4, 8));
+
+    const torsoMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.84, metalness: 0.04 }));
+    const headMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.68, metalness: 0.02 }));
+    const hairMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.03 }));
+    const armMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.84, metalness: 0.04 }));
+    const legsMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0.02 }));
+
+    const torsoMesh = new THREE.InstancedMesh(torsoGeo, torsoMat, count);
+    const headMesh = new THREE.InstancedMesh(headGeo, headMat, count);
+    const hairMesh = new THREE.InstancedMesh(hairGeo, hairMat, count);
+    const armLMesh = new THREE.InstancedMesh(armGeo, armMat, count);
+    const armRMesh = new THREE.InstancedMesh(armGeo, armMat, count);
+    const legsMesh = new THREE.InstancedMesh(legsGeo, legsMat, count);
+
+    const jacketPalette = [
+      '#1e293b',
+      '#1e3a5f',
+      '#2c3e50',
+      '#3b2a24',
+      '#0f4c5c',
+      '#3f4d63',
+      '#5c1d18',
+      '#243347',
+      '#e2e8f0',
+      '#365314',
+    ];
+    const pantsPalette = ['#111827', '#1e293b', '#27272a', '#1c1917'];
+    const skinPalette = ['#d6a47e', '#c9936d', '#dfb390', '#c08862'];
+    const hairPalette = ['#181412', '#261e19', '#302723', '#524b46'];
+    const c = new THREE.Color();
+
+    for (let i = 0; i < count; i++) {
+      const p = positions[i];
+      const sc = p.scale;
+      const hipLift = p.seated ? 0.16 * sc : 0.42 * sc;
+      const forwardSin = Math.sin(p.rotY);
+      const forwardCos = Math.cos(p.rotY);
+      const rightX = forwardCos;
+      const rightZ = -forwardSin;
+
+      // Seated lap or standing trousers
+      dummy.position.set(
+        p.x + (p.seated ? forwardSin * 0.09 * sc : 0),
+        p.y + (p.seated ? 0.11 * sc : 0.24 * sc),
+        p.z + (p.seated ? forwardCos * 0.09 * sc : 0),
+      );
+      dummy.rotation.set(p.seated ? Math.PI * 0.45 : 0, p.rotY, 0);
+      dummy.scale.set(1.18 * sc, p.seated ? 0.92 * sc : 1.38 * sc, 0.85 * sc);
+      dummy.updateMatrix();
+      legsMesh.setMatrixAt(i, dummy.matrix);
+      c.set(pantsPalette[i % pantsPalette.length]);
+      legsMesh.setColorAt(i, c);
+
+      // Human Torso & Neck
+      const jacketColor = jacketPalette[i % jacketPalette.length];
+      dummy.position.set(p.x, p.y + hipLift, p.z);
+      dummy.rotation.set(p.seated ? 0.06 : 0, p.rotY, 0);
+      dummy.scale.set(1.06 * sc, sc, 0.72 * sc);
+      dummy.updateMatrix();
+      torsoMesh.setMatrixAt(i, dummy.matrix);
+      c.set(jacketColor);
+      torsoMesh.setColorAt(i, c);
+
+      // Sculpted Human Head with natural skin tone
+      const headY = p.y + hipLift + 0.50 * sc;
+      dummy.position.set(p.x, headY, p.z);
+      dummy.rotation.set(0, p.rotY + ((i % 5) - 2) * 0.07, 0);
+      dummy.scale.set(0.92 * sc, sc, 1.05 * sc);
+      dummy.updateMatrix();
+      headMesh.setMatrixAt(i, dummy.matrix);
+      c.set(skinPalette[i % skinPalette.length]);
+      headMesh.setColorAt(i, c);
+
+      // Hair cap tilted slightly backward to expose forehead & face
+      dummy.position.set(p.x - forwardSin * 0.012 * sc, headY + 0.005 * sc, p.z - forwardCos * 0.012 * sc);
+      dummy.rotation.set(-0.18, p.rotY + ((i % 5) - 2) * 0.07, 0);
+      dummy.scale.set(0.95 * sc, sc, 1.07 * sc);
+      dummy.updateMatrix();
+      hairMesh.setMatrixAt(i, dummy.matrix);
+      c.set(hairPalette[i % hairPalette.length]);
+      hairMesh.setColorAt(i, c);
+
+      // Natural Left & Right Arms (some spectators cheering/clapping, others resting)
+      const cheering = i % 5 === 0;
+      const shoulderY = p.y + hipLift + 0.34 * sc;
+      for (const side of [-1, 1] as const) {
+        const armMesh = side === 1 ? armLMesh : armRMesh;
+        dummy.position.set(
+          p.x + rightX * side * 0.21 * sc + forwardSin * (cheering ? 0.14 : 0.06) * sc,
+          shoulderY + (cheering ? 0.18 : -0.05) * sc,
+          p.z + rightZ * side * 0.21 * sc + forwardCos * (cheering ? 0.14 : 0.06) * sc,
+        );
+        dummy.rotation.set(cheering ? -1.05 : -0.35, p.rotY, side * (cheering ? 0.25 : 0.16));
+        dummy.scale.set(sc, sc, sc);
+        dummy.updateMatrix();
+        armMesh.setMatrixAt(i, dummy.matrix);
+        c.set(jacketColor);
+        armMesh.setColorAt(i, c);
+      }
+    }
+
+    torsoMesh.computeBoundingSphere();
+    headMesh.computeBoundingSphere();
+    hairMesh.computeBoundingSphere();
+    armLMesh.computeBoundingSphere();
+    armRMesh.computeBoundingSphere();
+    legsMesh.computeBoundingSphere();
+    group.add(legsMesh, torsoMesh, headMesh, hairMesh, armLMesh, armRMesh);
+    crowdGroups.push({ armL: armLMesh, armR: armRMesh, head: headMesh, hair: hairMesh });
+  };
+
+  /**
+   * Builds ornate black-and-gold twin lantern stadium pillars matching championship arena aesthetic.
+   */
+  const addOrnateLanternPillar = (x: number, y: number, z: number, withLight: boolean) => {
+    const obsidianMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#111622', roughness: 0.35, metalness: 0.65 }),
+    );
+    const brassMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#d49a34', roughness: 0.24, metalness: 0.85 }),
+    );
+    const bulbMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#fff4d4',
+        emissive: '#ffb84d',
+        emissiveIntensity: 2.2,
+        roughness: 0.2,
+      }),
+    );
+
+    const postGroup = new THREE.Group();
+    postGroup.position.set(x, y, z);
+
+    const baseGeo = track(new THREE.CylinderGeometry(0.22, 0.3, 0.36, 8));
+    const base = new THREE.Mesh(baseGeo, obsidianMat);
+    base.position.y = 0.18;
+
+    const collarGeo = track(new THREE.CylinderGeometry(0.24, 0.24, 0.12, 8));
+    const collar = new THREE.Mesh(collarGeo, brassMat);
+    collar.position.y = 0.42;
+
+    const shaftGeo = track(new THREE.CylinderGeometry(0.08, 0.14, 2.35, 8));
+    const shaft = new THREE.Mesh(shaftGeo, obsidianMat);
+    shaft.position.y = 1.6;
+
+    const crossbarGeo = track(new THREE.BoxGeometry(0.68, 0.08, 0.08));
+    const crossbar = new THREE.Mesh(crossbarGeo, brassMat);
+    crossbar.position.y = 2.75;
+
+    const lampGeo = track(new THREE.CylinderGeometry(0.11, 0.09, 0.26, 8));
+    const lampL = new THREE.Mesh(lampGeo, bulbMat);
+    lampL.position.set(-0.28, 2.92, 0);
+    const lampR = new THREE.Mesh(lampGeo, bulbMat);
+    lampR.position.set(0.28, 2.92, 0);
+
+    const capGeo = track(new THREE.ConeGeometry(0.14, 0.1, 8));
+    const capL = new THREE.Mesh(capGeo, brassMat);
+    capL.position.set(-0.28, 3.09, 0);
+    const capR = new THREE.Mesh(capGeo, brassMat);
+    capR.position.set(0.28, 3.09, 0);
+
+    postGroup.add(base, collar, shaft, crossbar, lampL, lampR, capL, capR);
+    group.add(postGroup);
+
+    if (withLight) {
+      const pt = new THREE.PointLight('#ffbe66', 4.5, 13, 1.7);
+      pt.position.set(x, y + 2.9, z);
+      group.add(pt);
+      torchLights.push(pt);
+    }
+  };
+
+  if (arenaId === 'sport_zali') {
+    scene.background = new THREE.Color('#09101f');
+    scene.fog = new THREE.FogExp2('#09101f', 0.015);
+
+    // Semi-reflective stadium arena floor with inlaid gold & royal perimeter ring
+    const floorGeo = track(new THREE.CircleGeometry(46, 56));
+    const floorMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#0e1628',
+        roughness: 0.36,
+        metalness: 0.32,
+        envMapIntensity: 0.95,
+      }),
+    );
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -0.24;
+    floor.receiveShadow = true;
+    group.add(floor);
+
+    // Royal carpeted stadium concourse + inlaid gold championship perimeter ring
+    const floorRingGeo = track(new THREE.RingGeometry(6.8, 7.15, 56));
+    const floorRingMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#d49a34', roughness: 0.28, metalness: 0.82 }),
+    );
+    const floorRing = new THREE.Mesh(floorRingGeo, floorRingMat);
+    floorRing.rotation.x = -Math.PI / 2;
+    floorRing.position.y = -0.232;
+    group.add(floorRing);
+
+    const carpetGeo = track(new THREE.RingGeometry(7.15, 9.35, 56));
+    const carpetMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#142342', roughness: 0.72, metalness: 0.14 }),
+    );
+    const carpet = new THREE.Mesh(carpetGeo, carpetMat);
+    carpet.rotation.x = -Math.PI / 2;
+    carpet.position.y = -0.235;
+    carpet.receiveShadow = true;
+    group.add(carpet);
+
+    // Ornate corner plinth accents framing the wrestling mat
+    const cornerGeo = track(new THREE.BoxGeometry(0.46, 0.24, 0.46));
+    for (const [cx, cz] of [
+      [-6.35, -6.35],
+      [6.35, -6.35],
+      [-6.35, 6.35],
+      [6.35, 6.35],
+    ]) {
+      const corner = new THREE.Mesh(cornerGeo, floorRingMat);
+      corner.position.set(cx, -0.13, cz);
+      group.add(corner);
+    }
+
+    // Traditional Carved Balustrade Fence around mat perimeter (radius ~9.4m)
+    const balMaps = createBalustradeMaps(anisotropy);
+    texs.push(balMaps.map, balMaps.bumpMap);
+    const balGeo = track(
+      new THREE.CylinderGeometry(9.4, 9.4, 1.05, 42, 1, true, Math.PI * 0.62, Math.PI * 1.76),
+    );
+    const balMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: balMaps.map,
+        bumpMap: balMaps.bumpMap,
+        bumpScale: 0.025,
+        roughness: 0.45,
+        metalness: 0.35,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const balustrade = new THREE.Mesh(balGeo, balMat);
+    balustrade.position.y = 0.28;
+    group.add(balustrade);
+
+    // Gold-capped balustrade pillars along the perimeter curve
+    const postGeo = track(new THREE.BoxGeometry(0.24, 1.22, 0.24));
+    const postCapGeo = track(new THREE.BoxGeometry(0.3, 0.08, 0.3));
+    const postMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#1b263d', roughness: 0.4, metalness: 0.45 }),
+    );
+    const postGoldMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#d49a34', roughness: 0.26, metalness: 0.85 }),
+    );
+    for (let i = 0; i <= 14; i++) {
+      const a = Math.PI * 0.62 + (i / 14) * Math.PI * 1.76;
+      const p = new THREE.Mesh(postGeo, postMat);
+      p.position.set(Math.sin(a) * 9.4, 0.36, Math.cos(a) * 9.4);
+      p.rotation.y = a;
+      const cap = new THREE.Mesh(postCapGeo, postGoldMat);
+      cap.position.set(Math.sin(a) * 9.4, 1.0, Math.cos(a) * 9.4);
+      cap.rotation.y = a;
+      group.add(p, cap);
+    }
+
+    // Tiered annular spectator stands rising behind balustrade (LatheGeometry prevents center-pie caps!)
+    const tierGoldMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#b78328', roughness: 0.4, metalness: 0.72 }),
+    );
+    for (let tier = 0; tier < 4; tier++) {
+      const rInner = 10.6 + tier * 2.15;
+      const rOuter = rInner + 2.1;
+      const stepPts = [
+        new THREE.Vector2(rInner, 0),
+        new THREE.Vector2(rInner, 1.15),
+        new THREE.Vector2(rOuter, 1.15),
+        new THREE.Vector2(rOuter, 0),
+      ];
+      const standGeo = track(
+        new THREE.LatheGeometry(stepPts, 42, Math.PI * 0.62, Math.PI * 1.76),
+      );
+      const standMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: tier % 2 === 0 ? '#141d31' : '#1b2640',
+          roughness: 0.86,
+          metalness: 0.12,
+          side: THREE.DoubleSide,
+        }),
+      );
+      const stand = new THREE.Mesh(standGeo, standMat);
+      stand.position.y = -0.24 + tier * 1.12;
+      stand.receiveShadow = true;
+      group.add(stand);
+
+      const rimStepGeo = track(
+        new THREE.CylinderGeometry(
+          rInner - 0.02,
+          rInner - 0.02,
+          0.07,
+          42,
+          1,
+          true,
+          Math.PI * 0.62,
+          Math.PI * 1.76,
+        ),
+      );
+      const rimStep = new THREE.Mesh(rimStepGeo, tierGoldMat);
+      rimStep.position.y = -0.24 + tier * 1.12 + 1.12;
+      group.add(rimStep);
+    }
+
+    // Individual Stadium Seats + Realistic Seated Human Crowd
+    const crowdPositions: Array<{
+      x: number;
+      y: number;
+      z: number;
+      rotY: number;
+      scale: number;
+      seated: boolean;
+    }> = [];
+    for (let i = 0; i < 180; i++) {
+      const tier = i % 4;
+      const angle = Math.PI * 0.66 + (i / 179) * Math.PI * 1.68 + tier * 0.025;
+      const rad = 11.4 + tier * 2.15 + ((i % 3) - 1) * 0.22;
+      const px = Math.sin(angle) * rad;
+      const pz = Math.cos(angle) * rad;
+      if (tier < 2 && px > 2.2 && px < 8.4 && pz < -8.0) continue;
+      crowdPositions.push({
+        x: px,
+        y: 0.91 + tier * 1.12,
+        z: pz,
+        rotY: Math.atan2(-px, -pz),
+        scale: 0.92 + (i % 4) * 0.04,
+        seated: true,
+      });
+    }
+    if (crowdPositions.length > 0) {
+      const seatGeo = track(new THREE.BoxGeometry(0.46, 0.42, 0.14));
+      const seatMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: '#172554', roughness: 0.68, metalness: 0.15 }),
+      );
+      const seats = new THREE.InstancedMesh(seatGeo, seatMat, crowdPositions.length);
+      crowdPositions.forEach((p, idx) => {
+        dummy.position.set(
+          p.x - Math.sin(p.rotY) * 0.16,
+          p.y + 0.21,
+          p.z - Math.cos(p.rotY) * 0.16,
+        );
+        dummy.rotation.set(-0.1, p.rotY, 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        seats.setMatrixAt(idx, dummy.matrix);
+      });
+      seats.computeBoundingSphere();
+      group.add(seats);
+    }
+    addArticulatedCrowd(crowdPositions);
+
+    // Traditional White Yurt showcased cleanly behind the back-right perimeter fence
+    addDetailedYurt(5.2, -0.22, -13.2, 0.88, -0.26);
+
+    // Suspended "MILLIY KURASH" Illuminated Crest Banner hanging from upper back truss
+    const bannerTex = createArenaCrestBannerTexture(anisotropy);
+    texs.push(bannerTex);
+    const bannerGeo = track(new THREE.PlaneGeometry(8.4, 3.15));
+    const bannerMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: bannerTex,
+        emissiveMap: bannerTex,
+        emissive: '#ffffff',
+        emissiveIntensity: 0.72,
+        roughness: 0.45,
+        metalness: 0.15,
+      }),
+    );
+    const banner = new THREE.Mesh(bannerGeo, bannerMat);
+    banner.position.set(-0.2, 6.2, -13.6);
+    group.add(banner);
+
+    // Ornate Uzbek Stadium Structural Columns & Illuminated Turquoise Medallions along upper gallery
+    const steelMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#273549', metalness: 0.85, roughness: 0.28 }),
+    );
+    const medMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#0e7490',
+        emissive: '#0891b2',
+        emissiveIntensity: 0.45,
+        roughness: 0.35,
+        metalness: 0.5,
+      }),
+    );
+    const colGeo = track(new THREE.CylinderGeometry(0.28, 0.34, 11.5, 10));
+    const medGeo = track(new THREE.OctahedronGeometry(0.42, 0));
+    for (let i = 0; i < 10; i++) {
+      const a = Math.PI * 0.64 + (i / 9) * Math.PI * 1.72;
+      const col = new THREE.Mesh(colGeo, steelMat);
+      col.position.set(Math.sin(a) * 19.3, 5.2, Math.cos(a) * 19.3);
+      group.add(col);
+      const med = new THREE.Mesh(medGeo, medMat);
+      med.position.set(Math.sin(a) * 19.0, 7.6, Math.cos(a) * 19.0);
+      med.rotation.y = a;
+      med.scale.set(1, 1.35, 0.3);
+      group.add(med);
+    }
+
+    // Overhead championship lighting truss ring + golden lower crown trim + emissive spotlight bank
+    const trussGeo = track(new THREE.TorusGeometry(10.8, 0.22, 8, 42));
+    const truss = new THREE.Mesh(trussGeo, steelMat);
+    truss.rotation.x = Math.PI / 2;
+    truss.position.y = 8.8;
+    group.add(truss);
+
+    const trussGoldGeo = track(new THREE.TorusGeometry(10.65, 0.06, 8, 42));
+    const trussGold = new THREE.Mesh(trussGoldGeo, postGoldMat);
+    trussGold.rotation.x = Math.PI / 2;
+    trussGold.position.y = 8.56;
+    group.add(trussGold);
+
+    const lampHousingGeo = track(new THREE.BoxGeometry(0.46, 0.28, 0.26));
+    const lampLensMat = trackMat(new THREE.MeshBasicMaterial({ color: '#fff2c2' }));
+    const lampCount = 24;
+    const lamps = new THREE.InstancedMesh(lampHousingGeo, lampLensMat, lampCount);
+    for (let i = 0; i < lampCount; i++) {
+      const a = (i / lampCount) * Math.PI * 2;
+      dummy.position.set(Math.sin(a) * 10.8, 8.65, Math.cos(a) * 10.8);
+      dummy.rotation.set(0.55, a + Math.PI, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      lamps.setMatrixAt(i, dummy.matrix);
+    }
+    lamps.computeBoundingSphere();
+    group.add(lamps);
+
+    if (!isSoftwareGl) {
+      const beamGeo = track(new THREE.ConeGeometry(3.2, 9.2, 16, 1, true));
+      const beamMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: '#ffe5a3',
+          transparent: true,
+          opacity: 0.032,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+        }),
+      );
+      for (const [bx, bz, rx, rz] of [
+        [-6.8, -6.5, 0.35, -0.35],
+        [6.8, -6.5, 0.35, 0.35],
+        [0, -8.5, 0.42, 0],
+      ]) {
+        const beam = new THREE.Mesh(beamGeo, beamMat);
+        beam.position.set(bx, 4.4, bz);
+        beam.rotation.set(rx, 0, rz);
+        group.add(beam);
+      }
+    }
+
+    // Ornate Twin-Lantern Perimeter Pillars
+    addOrnateLanternPillar(-4.8, -0.22, -8.2, true);
+    addOrnateLanternPillar(3.2, -0.22, -8.2, !isSoftwareGl);
+    addOrnateLanternPillar(-7.6, -0.22, -3.5, false);
+    addOrnateLanternPillar(7.6, -0.22, -3.5, false);
+
+    // Tall waving Uzbekistan championship stadium flags
+    addFlagBanner(-7.4, -0.22, -10.8, 'uzb', 1.18);
+    addFlagBanner(1.6, -0.22, -11.4, 'uzb', 1.05);
+
+    // Cinematic Three-Point Stadium Lighting
+    const hemi = new THREE.HemisphereLight('#a5c8ff', '#1b243b', 0.95);
+    group.add(hemi);
+
+    const key = new THREE.DirectionalLight('#fff1d4', 2.45);
+    key.position.set(5.5, 11.5, 8.0);
+    if (!isSoftwareGl) {
+      key.castShadow = true;
+      key.shadow.mapSize.set(2048, 2048);
+      key.shadow.camera.left = -8.5;
+      key.shadow.camera.right = 8.5;
+      key.shadow.camera.top = 8.5;
+      key.shadow.camera.bottom = -8.5;
+      key.shadow.bias = -0.0004;
+      key.shadow.normalBias = 0.02;
+    }
+    group.add(key);
+
+    const rimBack = new THREE.DirectionalLight('#60a5fa', 1.38);
+    rimBack.position.set(-7, 6.5, -9);
+    group.add(rimBack);
+
+    const frontFill = new THREE.DirectionalLight('#ffe4c4', 0.88);
+    frontFill.position.set(-3.5, 2.8, 9.5);
+    group.add(frontFill);
+  } else if (arenaId === 'aqsham_maydani') {
+    // Twilight Golden-Hour Steppe & Detailed Traditional Yurt (Oqshom Maydoni)
+    scene.background = new THREE.Color('#643734');
+    scene.fog = new THREE.FogExp2('#643734', 0.0115);
+    addSkyDome('#1c1230', '#963b3f', '#e88b45');
+
+    const earthGeo = track(new THREE.CircleGeometry(75, 48));
+    const earthMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#58412f', roughness: 0.92, metalness: 0.02 }),
+    );
+    const earth = new THREE.Mesh(earthGeo, earthMat);
+    earth.rotation.x = -Math.PI / 2;
+    earth.position.y = -0.24;
+    earth.receiveShadow = true;
+    group.add(earth);
+
+    // Carved stone plaza ring + crimson & brass steppe border framing the wrestling mat
+    const plazaGeo = track(new THREE.CylinderGeometry(8.9, 9.2, 0.12, 48));
+    const plazaMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#453528', roughness: 0.86, metalness: 0.08 }),
+    );
+    const plaza = new THREE.Mesh(plazaGeo, plazaMat);
+    plaza.position.y = -0.23;
+    plaza.receiveShadow = true;
+    group.add(plaza);
+
+    const steppeRimGeo = track(new THREE.RingGeometry(6.9, 7.22, 48));
+    const steppeRimMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#c4892a', roughness: 0.36, metalness: 0.72 }),
+    );
+    const steppeRim = new THREE.Mesh(steppeRimGeo, steppeRimMat);
+    steppeRim.rotation.x = -Math.PI / 2;
+    steppeRim.position.y = -0.165;
+    group.add(steppeRim);
+
+    const steppeCarpetGeo = track(new THREE.RingGeometry(7.22, 8.65, 48));
+    const steppeCarpetMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#6b1d23', roughness: 0.85, metalness: 0.06 }),
+    );
+    const steppeCarpet = new THREE.Mesh(steppeCarpetGeo, steppeCarpetMat);
+    steppeCarpet.rotation.x = -Math.PI / 2;
+    steppeCarpet.position.y = -0.167;
+    group.add(steppeCarpet);
+
+    // Glowing sunset horizon sun disc + atmospheric halo
+    const sunGeo = track(new THREE.CircleGeometry(7.2, 32));
+    const sunMat = trackMat(new THREE.MeshBasicMaterial({ color: '#ffad42', fog: false }));
+    const sun = new THREE.Mesh(sunGeo, sunMat);
+    sun.position.set(-6.5, 9.2, -48);
+    group.add(sun);
+
+    const sunHaloGeo = track(new THREE.CircleGeometry(13.5, 32));
+    const sunHaloMat = trackMat(
+      new THREE.MeshBasicMaterial({ color: '#ffb85c', transparent: true, opacity: 0.22, fog: false }),
+    );
+    const sunHalo = new THREE.Mesh(sunHaloGeo, sunHaloMat);
+    sunHalo.position.set(-6.5, 9.2, -48.5);
+    group.add(sunHalo);
+
+    // Distant twilight steppe ridges
+    const ridgeGeo = track(new THREE.ConeGeometry(12, 9.5, 7));
+    const ridgeMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#3b2429', roughness: 0.96, metalness: 0.01 }),
+    );
+    const ridges = new THREE.InstancedMesh(ridgeGeo, ridgeMat, 16);
+    for (let i = 0; i < 16; i++) {
+      const a = Math.PI * 0.55 + (i / 15) * Math.PI * 1.9;
+      const r = 42 + (i % 3) * 7;
+      dummy.position.set(Math.sin(a) * r, 3.2, Math.cos(a) * r);
+      dummy.scale.set(1.5 + (i % 3) * 0.4, 0.75 + (i % 3) * 0.35, 1.2);
+      dummy.rotation.y = i * 0.6;
+      dummy.updateMatrix();
+      ridges.setMatrixAt(i, dummy.matrix);
+    }
+    ridges.computeBoundingSphere();
+    group.add(ridges);
+
+    // High-detail Yurt centerpiece with warm glowing interior lantern
+    addDetailedYurt(0, -0.24, -13.6, 1.05, 0);
+    const yurtGlow = new THREE.PointLight('#ffaa44', 5.5, 12, 1.8);
+    yurtGlow.position.set(0, 1.35, -9.8);
+    group.add(yurtGlow);
+    torchLights.push(yurtGlow);
+
+    // Flanking carved balustrade fence segments around steppe plaza
+    const balMaps = createBalustradeMaps(anisotropy);
+    texs.push(balMaps.map, balMaps.bumpMap);
+    const balGeo = track(
+      new THREE.CylinderGeometry(9.2, 9.2, 0.9, 28, 1, true, Math.PI * 0.72, Math.PI * 1.56),
+    );
+    const balMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: balMaps.map,
+        bumpMap: balMaps.bumpMap,
+        bumpScale: 0.02,
+        roughness: 0.55,
+        metalness: 0.25,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const fence = new THREE.Mesh(balGeo, balMat);
+    fence.position.y = 0.2;
+    group.add(fence);
+
+    // Realistic standing spectators watching from outside the fence
+    const steppeCrowd: Array<{ x: number; y: number; z: number; rotY: number; scale: number; seated: boolean }> = [];
+    for (let i = 0; i < 48; i++) {
+      const angle = Math.PI * 0.74 + (i / 47) * Math.PI * 1.52;
+      if (Math.abs(Math.sin(angle)) < 0.26 && Math.cos(angle) < 0) continue;
+      const rad = 10.6 + (i % 2) * 1.15;
+      const px = Math.sin(angle) * rad;
+      const pz = Math.cos(angle) * rad;
+      steppeCrowd.push({
+        x: px,
+        y: -0.22,
+        z: pz,
+        rotY: Math.atan2(-px, -pz),
+        scale: 0.96 + (i % 3) * 0.04,
+        seated: false,
+      });
+    }
+    addArticulatedCrowd(steppeCrowd);
+
+    // Twin flaming torch braziers flanking the mat
+    const brazierPositions = [
+      [-6.8, -6.2],
+      [6.8, -6.2],
+      [-7.2, 4.2],
+      [7.2, 4.2],
+    ];
+    const postGeo = track(new THREE.CylinderGeometry(0.14, 0.2, 1.6, 8));
+    const bowlGeo = track(new THREE.CylinderGeometry(0.38, 0.16, 0.28, 10));
+    const flameGeo = track(new THREE.ConeGeometry(0.24, 0.56, 8));
+    const emberGeo = track(new THREE.SphereGeometry(0.22, 8, 8));
+    const ironMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#2b2625', metalness: 0.82, roughness: 0.35 }),
+    );
+    const flameMat = trackMat(new THREE.MeshBasicMaterial({ color: '#ff8a1f' }));
+    const emberMat = trackMat(new THREE.MeshBasicMaterial({ color: '#fde047' }));
+
+    brazierPositions.forEach(([bx, bz], idx) => {
+      const post = new THREE.Mesh(postGeo, ironMat);
+      post.position.set(bx, 0.56, bz);
+      const collar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.24, 0.24, 0.08, 8)), steppeRimMat);
+      collar.position.set(bx, 1.25, bz);
+      const bowl = new THREE.Mesh(bowlGeo, ironMat);
+      bowl.position.set(bx, 1.45, bz);
+      const ember = new THREE.Mesh(emberGeo, emberMat);
+      ember.position.set(bx, 1.58, bz);
+      const flame = new THREE.Mesh(flameGeo, flameMat);
+      flame.position.set(bx, 1.84, bz);
+      const baseGlow = new THREE.Mesh(
+        track(new THREE.RingGeometry(0.28, 0.65, 16)),
+        trackMat(new THREE.MeshBasicMaterial({ color: '#f59e0b', transparent: true, opacity: 0.24, side: THREE.DoubleSide })),
+      );
+      baseGlow.rotation.x = -Math.PI / 2;
+      baseGlow.position.set(bx, -0.21, bz);
+      group.add(post, collar, bowl, ember, flame, baseGlow);
+
+      if (idx < 2) {
+        const pt = new THREE.PointLight('#ff8f32', 6, 16, 1.6);
+        pt.position.set(bx, 2.1, bz);
+        group.add(pt);
+        torchLights.push(pt);
+      }
+    });
+
+    // Steppe rocks & desert shrubs perimeter
+    const shrubGeo = track(new THREE.DodecahedronGeometry(0.45, 0));
+    const shrubMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#4d5b36', roughness: 0.92, metalness: 0.02 }),
+    );
+    const shrubs = new THREE.InstancedMesh(shrubGeo, shrubMat, 36);
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      const r = 13.5 + (i % 4) * 3.5;
+      dummy.position.set(Math.cos(a) * r, -0.05, Math.sin(a) * r);
+      dummy.scale.set(0.8 + (i % 3) * 0.35, 0.6 + (i % 2) * 0.3, 0.8 + (i % 3) * 0.25);
+      dummy.updateMatrix();
+      shrubs.setMatrixAt(i, dummy.matrix);
+    }
+    shrubs.computeBoundingSphere();
+    group.add(shrubs);
+
+    addFlagBanner(-6.0, -0.24, -10.2, 'uzb', 1.02);
+    addFlagBanner(3.5, -0.24, -10.2, 'uzb', 1.02);
+
+    // Three-point sunset & twilight lighting
+    const hemi = new THREE.HemisphereLight('#fbbf24', '#3b241d', 0.98);
+    group.add(hemi);
+
+    const sunKey = new THREE.DirectionalLight('#ffba6b', 2.35);
+    sunKey.position.set(-7, 10, 7.5);
+    if (!isSoftwareGl) {
+      sunKey.castShadow = true;
+      sunKey.shadow.mapSize.set(2048, 2048);
+      sunKey.shadow.camera.left = -8.5;
+      sunKey.shadow.camera.right = 8.5;
+      sunKey.shadow.camera.top = 8.5;
+      sunKey.shadow.camera.bottom = -8.5;
+      sunKey.shadow.bias = -0.0004;
+      sunKey.shadow.normalBias = 0.02;
+    }
+    group.add(sunKey);
+
+    const rimTwilight = new THREE.DirectionalLight('#f97316', 1.15);
+    rimTwilight.position.set(6, 5.5, -9);
+    group.add(rimTwilight);
+
+    const fillWarm = new THREE.DirectionalLight('#fde68a', 0.72);
+    fillWarm.position.set(4, 2.5, 9);
+    group.add(fillWarm);
+  } else {
+    // Registon Maydoni — Monumental Samarkand Turquoise Dome Pishtaq & Minarets
+    scene.background = new THREE.Color('#7ca3c4');
+    scene.fog = new THREE.FogExp2('#c2a580', 0.0095);
+    addSkyDome('#1d4473', '#5282ad', '#e6c596');
+
+    const sandGeo = track(new THREE.CircleGeometry(80, 48));
+    const sandMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#c4a47b', roughness: 0.85, metalness: 0.04 }),
+    );
+    const sand = new THREE.Mesh(sandGeo, sandMat);
+    sand.rotation.x = -Math.PI / 2;
+    sand.position.y = -0.24;
+    sand.receiveShadow = true;
+    group.add(sand);
+
+    // Carved Samarkand stone courtyard plaza ring + turquoise & gold architectural inlay
+    const courtyardGeo = track(new THREE.CylinderGeometry(9.6, 9.9, 0.14, 48));
+    const courtyardMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#8f7254', roughness: 0.78, metalness: 0.08 }),
+    );
+    const courtyard = new THREE.Mesh(courtyardGeo, courtyardMat);
+    courtyard.position.y = -0.22;
+    courtyard.receiveShadow = true;
+    group.add(courtyard);
+
+    const regRimGeo = track(new THREE.RingGeometry(6.95, 7.28, 48));
+    const regRimMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#0e7490', roughness: 0.34, metalness: 0.35 }),
+    );
+    const regRim = new THREE.Mesh(regRimGeo, regRimMat);
+    regRim.rotation.x = -Math.PI / 2;
+    regRim.position.y = -0.145;
+    group.add(regRim);
+
+    const regGoldRim = new THREE.Mesh(
+      track(new THREE.RingGeometry(7.28, 7.42, 48)),
+      trackMat(new THREE.MeshStandardMaterial({ color: '#eab349', roughness: 0.25, metalness: 0.85 })),
+    );
+    regGoldRim.rotation.x = -Math.PI / 2;
+    regGoldRim.position.y = -0.144;
+    group.add(regGoldRim);
+
+    // Monumental Samarkand Registon Pishtaq Arch (brick + turquoise majolica tilework)
+    const archTex = createBrickArchTexture(anisotropy);
+    texs.push(archTex);
+    const archMat = trackMat(
+      new THREE.MeshStandardMaterial({ map: archTex, roughness: 0.68, metalness: 0.08 }),
+    );
+    const turquoiseDomeMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#0891b2',
+        roughness: 0.24,
+        metalness: 0.35,
+        envMapIntensity: 1.25,
+      }),
+    );
+    const spireGoldMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#eab349', roughness: 0.22, metalness: 0.88 }),
+    );
+
+    const archGroup = new THREE.Group();
+    archGroup.position.set(0, -0.24, -13.2);
+
+    const pillarGeo = track(new THREE.BoxGeometry(2.8, 9.2, 2.4));
+    const pillarL = new THREE.Mesh(pillarGeo, archMat);
+    pillarL.position.set(-3.8, 4.6, 0);
+    pillarL.castShadow = !isSoftwareGl;
+    const pillarR = new THREE.Mesh(pillarGeo, archMat);
+    pillarR.position.set(3.8, 4.6, 0);
+    pillarR.castShadow = !isSoftwareGl;
+
+    const lintelGeo = track(new THREE.BoxGeometry(11.4, 2.8, 2.5));
+    const lintel = new THREE.Mesh(lintelGeo, archMat);
+    lintel.position.set(0, 8.2, 0);
+    lintel.castShadow = !isSoftwareGl;
+
+    // Gold Pishtaq trim frame & arch molding
+    const pishtaqFrame = new THREE.Mesh(track(new THREE.BoxGeometry(11.6, 0.22, 2.65)), spireGoldMat);
+    pishtaqFrame.position.set(0, 9.65, 0);
+    const vaultGeo = track(new THREE.TorusGeometry(2.6, 0.72, 10, 24, Math.PI));
+    const vault = new THREE.Mesh(vaultGeo, archMat);
+    vault.position.set(0, 4.8, 0);
+    const vaultGoldTrim = new THREE.Mesh(track(new THREE.TorusGeometry(2.05, 0.09, 8, 24, Math.PI)), spireGoldMat);
+    vaultGoldTrim.position.set(0, 4.8, 0.55);
+
+    // Twin Flanking Samarkand Ribbed Turquoise Domes + Drums + Golden Dome Ribs
+    const drumGeo = track(new THREE.CylinderGeometry(1.75, 1.85, 2.2, 20));
+    const drumCollarGeo = track(new THREE.CylinderGeometry(1.86, 1.86, 0.16, 20));
+    const domePts = [
+      new THREE.Vector2(1.88, 0),
+      new THREE.Vector2(2.05, 0.55),
+      new THREE.Vector2(1.92, 1.2),
+      new THREE.Vector2(1.42, 1.95),
+      new THREE.Vector2(0.75, 2.48),
+      new THREE.Vector2(0.18, 2.85),
+      new THREE.Vector2(0.0, 2.95),
+    ];
+    const domeGeo = track(new THREE.LatheGeometry(domePts, 24));
+    const domeRibGeo = track(new THREE.TorusGeometry(1.86, 0.04, 6, 18, Math.PI * 0.52));
+    const spireGeo = track(new THREE.ConeGeometry(0.12, 0.9, 8));
+
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(track(new THREE.BoxGeometry(4.2, 5.8, 2.2)), archMat);
+      wing.position.set(side * 7.2, 2.9, -0.4);
+      const drum = new THREE.Mesh(drumGeo, archMat);
+      drum.position.set(side * 7.2, 6.8, -0.4);
+      const drumCollar = new THREE.Mesh(drumCollarGeo, spireGoldMat);
+      drumCollar.position.set(side * 7.2, 7.82, -0.4);
+      const dome = new THREE.Mesh(domeGeo, turquoiseDomeMat);
+      dome.position.set(side * 7.2, 7.85, -0.4);
+      const spire = new THREE.Mesh(spireGeo, spireGoldMat);
+      spire.position.set(side * 7.2, 11.1, -0.4);
+      archGroup.add(wing, drum, drumCollar, dome, spire);
+
+      for (let r = 0; r < 6; r++) {
+        const rib = new THREE.Mesh(domeRibGeo, spireGoldMat);
+        rib.position.set(side * 7.2, 8.3, -0.4);
+        rib.rotation.y = (r / 6) * Math.PI * 2;
+        rib.scale.set(1.06, 1.38, 1.06);
+        archGroup.add(rib);
+      }
+    }
+
+    // Twin Slender Corner Minarets (Guldasta) flanking the complex with gold collar bands
+    const minaretGeo = track(new THREE.CylinderGeometry(0.58, 0.88, 12.2, 16));
+    const minBandGeo = track(new THREE.CylinderGeometry(0.74, 0.76, 0.22, 16));
+    const lanternCapGeo = track(new THREE.SphereGeometry(0.62, 14, 12));
+    for (const side of [-1, 1]) {
+      const min = new THREE.Mesh(minaretGeo, archMat);
+      min.position.set(side * 10.6, 6.1, 0.4);
+      const bandMid = new THREE.Mesh(minBandGeo, spireGoldMat);
+      bandMid.position.set(side * 10.6, 6.2, 0.4);
+      const bandTop = new THREE.Mesh(track(new THREE.CylinderGeometry(0.66, 0.68, 0.22, 16)), spireGoldMat);
+      bandTop.position.set(side * 10.6, 11.4, 0.4);
+      const cap = new THREE.Mesh(lanternCapGeo, turquoiseDomeMat);
+      cap.position.set(side * 10.6, 12.3, 0.4);
+      const mSpire = new THREE.Mesh(spireGeo, spireGoldMat);
+      mSpire.position.set(side * 10.6, 13.1, 0.4);
+      archGroup.add(min, bandMid, bandTop, cap, mSpire);
+    }
+
+    archGroup.add(pillarL, pillarR, lintel, pishtaqFrame, vault, vaultGoldTrim);
+    group.add(archGroup);
+
+    // Ornate cypress trees & lantern pillars framing the courtyard
+    const trunkGeo = track(new THREE.CylinderGeometry(0.14, 0.2, 1.2, 8));
+    const trunkMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4c3220', roughness: 0.9 }));
+    const cyprGeo = track(new THREE.ConeGeometry(0.75, 4.2, 10));
+    const cyprMat = trackMat(new THREE.MeshStandardMaterial({ color: '#1b4332', roughness: 0.85 }));
+    for (const [cx, cz] of [
+      [-9.8, -6.2],
+      [9.8, -6.2],
+      [-10.4, 1.5],
+      [10.4, 1.5],
+    ]) {
+      const tr = new THREE.Mesh(trunkGeo, trunkMat);
+      tr.position.set(cx, 0.36, cz);
+      const foliage = new THREE.Mesh(cyprGeo, cyprMat);
+      foliage.position.set(cx, 2.8, cz);
+      group.add(tr, foliage);
+    }
+
+    addOrnateLanternPillar(-5.4, -0.24, -7.8, false);
+    addOrnateLanternPillar(5.4, -0.24, -7.8, false);
+
+    // Standing realistic spectators along the courtyard
+    const valleyCrowd: Array<{ x: number; y: number; z: number; rotY: number; scale: number; seated: boolean }> = [];
+    for (let i = 0; i < 42; i++) {
+      const side = i < 21 ? -1 : 1;
+      const idx = i % 21;
+      const px = side * (8.4 + (idx % 3) * 1.15);
+      const pz = -8.2 + Math.floor(idx / 3) * 2.15;
+      valleyCrowd.push({
+        x: px,
+        y: -0.22,
+        z: pz,
+        rotY: Math.atan2(-px, -pz),
+        scale: 0.94 + (i % 3) * 0.05,
+        seated: false,
+      });
+    }
+    addArticulatedCrowd(valleyCrowd);
+
+    // Distant canyon / Zarafshan mountain silhouettes
+    const mtnGeo = track(new THREE.ConeGeometry(9.5, 12, 6));
+    const mtnMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#8f7257', roughness: 0.95, metalness: 0.02 }),
+    );
+    const mtns = new THREE.InstancedMesh(mtnGeo, mtnMat, 14);
+    for (let i = 0; i < 14; i++) {
+      const a = Math.PI * 0.65 + (i / 13) * Math.PI * 1.7;
+      const r = 40 + (i % 3) * 8;
+      dummy.position.set(Math.sin(a) * r, 4.8, Math.cos(a) * r);
+      dummy.scale.set(1.3 + (i % 3) * 0.4, 0.8 + (i % 4) * 0.35, 1.1);
+      dummy.rotation.y = i * 0.7;
+      dummy.updateMatrix();
+      mtns.setMatrixAt(i, dummy.matrix);
+    }
+    mtns.computeBoundingSphere();
+    group.add(mtns);
+
+    addFlagBanner(-7.2, -0.24, -9.8, 'uzb', 1.05);
+    addFlagBanner(4.2, -0.24, -9.8, 'uzb', 1.05);
+
+    // Three-point golden sunlight + warm courtyard bounce
+    const hemi = new THREE.HemisphereLight('#fde68a', '#7c5333', 1.1);
+    group.add(hemi);
+
+    const sunKey = new THREE.DirectionalLight('#fff2cc', 2.42);
+    sunKey.position.set(8, 14, 9);
+    if (!isSoftwareGl) {
+      sunKey.castShadow = true;
+      sunKey.shadow.mapSize.set(2048, 2048);
+      sunKey.shadow.camera.left = -8.5;
+      sunKey.shadow.camera.right = 8.5;
+      sunKey.shadow.camera.top = 8.5;
+      sunKey.shadow.camera.bottom = -8.5;
+      sunKey.shadow.bias = -0.0004;
+      sunKey.shadow.normalBias = 0.02;
+    }
+    group.add(sunKey);
+
+    const skyRim = new THREE.DirectionalLight('#bae6fd', 1.08);
+    skyRim.position.set(-7, 7, -8);
+    group.add(skyRim);
+
+    const sandBounce = new THREE.DirectionalLight('#fcd34d', 0.68);
+    sandBounce.position.set(-3, 2.2, 8);
+    group.add(sandBounce);
+  }
+
+  return {
+    group,
+    update: (time: number) => {
+      for (const flag of flags) {
+        flag.rotation.y = Math.sin(time * 2.5 + flag.position.x) * 0.14;
+      }
+      for (let i = 0; i < torchLights.length; i++) {
+        torchLights[i].intensity = 4.8 + Math.sin(time * 10 + i * 2.1) * 0.9;
+      }
+      for (const cg of crowdGroups) {
+        const clap = Math.abs(Math.sin(time * 5.2)) * 0.032;
+        const nod = Math.sin(time * 2.4) * 0.012;
+        cg.head.position.y = nod;
+        cg.hair.position.y = nod;
+        cg.armL.position.y = clap;
+        cg.armR.position.y = clap;
+      }
+    },
+    dispose: () => {
+      geos.forEach((g) => g.dispose());
+      mats.forEach((m) => m.dispose());
+      texs.forEach((t) => t.dispose());
+    },
+  };
+}

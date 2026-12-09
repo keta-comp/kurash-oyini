@@ -1,0 +1,134 @@
+@import "tailwindcss";
+
+@custom-variant short (@media (max-height: 540px));
+@custom-variant landmobile (@media (max-height: 540px) and (orientation: landscape));
+
+@layer base {
+  :root {
+    --font-display: 'Cinzel', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    font-family: var(--font-sans);
+    background-color: #080c16;
+    color: #f4f1ea;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+  }
+
+  button {
+    touch-action: manipulation;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.gold-text {
+  background: linear-gradient(180deg, #fff7d6 0%, #f1be59 48%, #bc7a19 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.gold-btn {
+  background: linear-gradient(180deg, #fad06c 0%, #dc9828 52%, #af6b11 100%);
+  border: 1px solid rgba(255, 240, 194, 0.78);
+  box-shadow: 0 10px 26px rgba(212, 144, 34, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.56);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), filter 160ms ease, box-shadow 160ms ease;
+}
+
+.gold-btn:hover {
+  background: linear-gradient(180deg, #ffe085 0%, #e7a533 52%, #c27b19 100%);
+  box-shadow: 0 12px 30px rgba(234, 179, 73, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.dark-panel {
+  background: linear-gradient(180deg, rgba(14, 21, 38, 0.95) 0%, rgba(8, 12, 22, 0.96) 100%);
+  border: 1px solid rgba(234, 179, 73, 0.34);
+  box-shadow: 0 22px 52px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 224, 150, 0.14);
+}
+
+.dark-card {
+  background: linear-gradient(180deg, rgba(18, 26, 46, 0.92) 0%, rgba(11, 16, 30, 0.94) 100%);
+  border: 1px solid rgba(226, 177, 74, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition: border-color 160ms ease, background 160ms ease, transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms ease;
+}
+
+.dark-card-active {
+  background: linear-gradient(180deg, rgba(28, 40, 68, 0.96) 0%, rgba(16, 24, 43, 0.96) 100%);
+  border: 1.5px solid #eab349;
+  box-shadow: 0 0 26px rgba(234, 179, 73, 0.3), inset 0 1px 0 rgba(255, 232, 168, 0.24);
+}
+
+.panel-gold-edge {
+  position: relative;
+}
+
+.panel-gold-edge::before {
+  content: '';
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent 0%, rgba(251, 211, 108, 0.9) 50%, transparent 100%);
+  pointer-events: none;
+}
+
+@keyframes floatCallout {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.85);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -6px) scale(1.06);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -22px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -34px) scale(0.95);
+  }
+}
+
+.animate-callout {
+  animation: floatCallout 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes phoneRotate90 {
+  0%, 15% {
+    transform: rotate(0deg);
+  }
+  55%, 85% {
+    transform: rotate(90deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.animate-phone-rotate {
+  animation: phoneRotate90 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
