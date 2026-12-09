@@ -97,6 +97,15 @@ export default function App() {
     soundEngine.configure(save.settings.soundEnabled, save.settings.volume);
   }, [save.settings.soundEnabled, save.settings.volume]);
 
+  useEffect(() => {
+    soundEngine.preloadToasty();
+    const img = new Image();
+    img.src = '/assets/aistudio/_________________21____________________cf991b3c.png';
+    if (typeof img.decode === 'function') {
+      img.decode().catch(() => {});
+    }
+  }, []);
+
   const handleMatchEnd = useCallback(
     (result: MatchResult) => {
       setLastResult(result);

@@ -236,26 +236,26 @@ function mergePose(overrides: Record<string, EulerPose>, base = STANCE_BASE): Re
 }
 
 const HERO_BASE: Record<string, EulerPose> = {
-  mixamorigHips: [0, 0, 0],
-  mixamorigSpine: [-0.02, 0, 0],
-  mixamorigSpine1: [-0.02, 0, 0],
-  mixamorigSpine2: [0, 0, 0],
-  mixamorigNeck: [0, 0, 0],
-  mixamorigHead: [0.02, 0, 0],
-  mixamorigLeftShoulder: [0, 0, -0.06],
-  mixamorigLeftArm: [0.06, -0.2, -1.24],
-  mixamorigLeftForeArm: [0, -0.44, 0],
-  mixamorigLeftHand: [0, 0, 0.08],
-  mixamorigRightShoulder: [0, 0, 0.06],
-  mixamorigRightArm: [0.06, 0.2, 1.24],
-  mixamorigRightForeArm: [0, 0.44, 0],
-  mixamorigRightHand: [0, 0, -0.08],
-  mixamorigLeftUpLeg: [-0.05, 0.08, 0.06],
-  mixamorigLeftLeg: [0.1, 0, 0],
-  mixamorigLeftFoot: [-0.05, 0, 0],
-  mixamorigRightUpLeg: [-0.05, -0.08, -0.06],
-  mixamorigRightLeg: [0.1, 0, 0],
-  mixamorigRightFoot: [-0.05, 0, 0],
+  mixamorigHips: [0, -0.08, 0],
+  mixamorigSpine: [-0.025, 0.03, 0],
+  mixamorigSpine1: [-0.025, 0.03, 0],
+  mixamorigSpine2: [0, 0.02, 0],
+  mixamorigNeck: [0.01, -0.03, 0],
+  mixamorigHead: [0.02, -0.04, 0],
+  mixamorigLeftShoulder: [0, -0.04, -0.05],
+  mixamorigLeftArm: [0.12, -0.26, -1.16],
+  mixamorigLeftForeArm: [0, -0.58, 0.12],
+  mixamorigLeftHand: [0, 0, 0.12],
+  mixamorigRightShoulder: [0, 0.04, 0.05],
+  mixamorigRightArm: [0.16, 0.34, 1.12],
+  mixamorigRightForeArm: [0, 0.68, -0.14],
+  mixamorigRightHand: [0, 0, -0.14],
+  mixamorigLeftUpLeg: [-0.08, 0.10, 0.07],
+  mixamorigLeftLeg: [0.15, 0, 0],
+  mixamorigLeftFoot: [-0.07, 0, 0],
+  mixamorigRightUpLeg: [0.04, -0.10, -0.07],
+  mixamorigRightLeg: [0.12, 0, 0],
+  mixamorigRightFoot: [-0.16, 0, 0],
 };
 
 // Base grounded mat-lie pose (hips at y=0.20, limbs safely above mat floor)
@@ -282,29 +282,70 @@ const GROUNDED_BASE: Record<string, EulerPose> = mergePose({
  * Creates all skeletal AnimationClips for our Mixamo-compatible Kurash skeleton.
  */
 export function createKurashAnimationClips(): Record<KurashClipName, THREE.AnimationClip> {
-  // 1. Hero Upright Showcase
+  // 1. Hero Upright Championship Showcase with Natural Multi-Bone Breathing Cycle
   const hero = buildClipFromFrames(
     'Hero',
-    2.8,
+    3.8,
     groundKeyframes(
       [
         { time: 0, hipsPos: [0, 0.955, 0], bones: HERO_BASE },
         {
-          time: 1.4,
-          hipsPos: [0, 0.96, 0],
+          time: 1.0,
+          hipsPos: [0.004, 0.958, 0],
           bones: mergePose(
             {
-              mixamorigSpine1: [-0.04, 0.02, 0],
-              mixamorigSpine2: [-0.035, 0, 0],
-              mixamorigLeftShoulder: [0, 0, -0.04],
-              mixamorigLeftArm: [0.07, -0.24, -1.2],
-              mixamorigRightShoulder: [0, 0, 0.04],
-              mixamorigRightArm: [0.07, 0.24, 1.2],
+              mixamorigSpine: [-0.035, 0.04, 0],
+              mixamorigSpine1: [-0.048, 0.04, 0],
+              mixamorigSpine2: [-0.038, 0.03, 0],
+              mixamorigNeck: [0.02, -0.035, 0],
+              mixamorigHead: [0.03, -0.045, 0],
+              mixamorigLeftShoulder: [0, -0.05, -0.025],
+              mixamorigLeftArm: [0.14, -0.28, -1.14],
+              mixamorigLeftForeArm: [0, -0.60, 0.12],
+              mixamorigRightShoulder: [0, 0.05, 0.025],
+              mixamorigRightArm: [0.18, 0.36, 1.10],
+              mixamorigRightForeArm: [0, 0.70, -0.14],
             },
             HERO_BASE,
           ),
         },
-        { time: 2.8, hipsPos: [0, 0.955, 0], bones: HERO_BASE },
+        {
+          time: 1.9,
+          hipsPos: [0.006, 0.96, 0],
+          bones: mergePose(
+            {
+              mixamorigSpine: [-0.042, 0.05, 0],
+              mixamorigSpine1: [-0.06, 0.05, 0],
+              mixamorigSpine2: [-0.048, 0.035, 0],
+              mixamorigNeck: [0.028, -0.04, 0],
+              mixamorigHead: [0.036, -0.05, 0],
+              mixamorigLeftShoulder: [0, -0.05, -0.015],
+              mixamorigLeftArm: [0.15, -0.30, -1.12],
+              mixamorigLeftForeArm: [0, -0.62, 0.13],
+              mixamorigRightShoulder: [0, 0.05, 0.015],
+              mixamorigRightArm: [0.19, 0.38, 1.08],
+              mixamorigRightForeArm: [0, 0.72, -0.15],
+            },
+            HERO_BASE,
+          ),
+        },
+        {
+          time: 2.85,
+          hipsPos: [0.002, 0.956, 0],
+          bones: mergePose(
+            {
+              mixamorigSpine: [-0.028, 0.03, 0],
+              mixamorigSpine1: [-0.032, 0.03, 0],
+              mixamorigSpine2: [-0.012, 0.02, 0],
+              mixamorigLeftShoulder: [0, -0.04, -0.045],
+              mixamorigLeftArm: [0.12, -0.26, -1.155],
+              mixamorigRightShoulder: [0, 0.04, 0.045],
+              mixamorigRightArm: [0.16, 0.34, 1.115],
+            },
+            HERO_BASE,
+          ),
+        },
+        { time: 3.8, hipsPos: [0, 0.955, 0], bones: HERO_BASE },
       ],
       { snapFeet: true },
     ),

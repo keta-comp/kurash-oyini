@@ -15,7 +15,7 @@ import { toggleFullscreenLandscape } from './LandscapeGate';
 
 const TOASTY_IMAGE_URL = '/assets/aistudio/_________________21____________________cf991b3c.png';
 const TOASTY_DELAY_MS = 4000;
-const TOASTY_DURATION_MS = 1700;
+const TOASTY_DURATION_MS = 1900;
 
 interface CombatHUDProps {
   snapshot: CombatSnapshot;
@@ -80,6 +80,11 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
 
   useEffect(() => {
     soundEngine.preloadToasty();
+    const img = new Image();
+    img.src = TOASTY_IMAGE_URL;
+    if (typeof img.decode === 'function') {
+      img.decode().catch(() => {});
+    }
     return () => {
       if (hideToastyTimerRef.current !== null) {
         window.clearTimeout(hideToastyTimerRef.current);
@@ -613,26 +618,28 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
         </div>
       </div>
 
-      {/* Mortal Kombat style TOASTY! easter-egg popup */}
-      {toastyVisible && (
-        <div
-          key={toastyAnimKey}
-          aria-hidden="true"
-          className="animate-toasty pointer-events-none fixed right-[max(0px,env(safe-area-inset-right))] bottom-[212px] sm:bottom-[224px] md:bottom-[242px] short:bottom-[130px] z-20 flex items-end justify-end pr-1 sm:pr-2 select-none"
-        >
-          <div className="relative flex flex-col items-end">
-            <img
-              src={TOASTY_IMAGE_URL}
-              alt=""
-              draggable={false}
-              className="w-28 sm:w-36 md:w-44 short:w-24 h-auto object-contain drop-shadow-[0_10px_22px_rgba(0,0,0,0.85)]"
-            />
-            <div className="absolute -left-5 sm:-left-7 bottom-2 sm:bottom-3 -rotate-6 bg-gradient-to-b from-yellow-200 via-amber-400 to-orange-600 text-transparent bg-clip-text font-display italic font-black text-xl sm:text-2xl md:text-3xl short:text-lg tracking-wider drop-shadow-[0_3px_0_rgba(12,8,2,0.98)]">
-              TOASTY!
-            </div>
+      {/* Mortal Kombat style TOASTY! easter-egg popup (always mounted & pre-decoded so frame 1 paints instantly) */}
+      <div
+        aria-hidden="true"
+        data-toasty-run={toastyAnimKey}
+        className={`pointer-events-none fixed right-0 bottom-[212px] sm:bottom-[224px] md:bottom-[242px] short:bottom-[128px] z-20 flex items-end justify-end pr-[max(0.25rem,env(safe-area-inset-right))] select-none ${
+          toastyVisible ? 'animate-toasty' : 'opacity-0 translate-x-[130%]'
+        }`}
+      >
+        <div className="relative flex flex-col items-end">
+          <img
+            src={TOASTY_IMAGE_URL}
+            alt="TOASTY!"
+            loading="eager"
+            decoding="sync"
+            draggable={false}
+            className="w-36 sm:w-44 md:w-52 short:w-28 h-auto object-contain drop-shadow-[0_10px_24px_rgba(0,0,0,0.88)]"
+          />
+          <div className="absolute -left-4 sm:-left-6 bottom-2 sm:bottom-3 -rotate-6 font-display italic font-black text-amber-300 text-xl sm:text-2xl md:text-3xl short:text-lg tracking-wider [text-shadow:0_3px_0_#1c0f02,0_6px_14px_rgba(0,0,0,0.95)]">
+            TOASTY!
           </div>
         </div>
-      )}
+      </div>
 
       {/* Pause Modal */}
       {snapshot.paused && (

@@ -225,7 +225,7 @@ export class KuresEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.14;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.setPixelRatio(
       this.isSoftwareGl
         ? 1
@@ -253,8 +253,8 @@ export class KuresEngine {
       0.1,
       140,
     );
-    this.camera.position.set(0, 3.2, 8.8);
-    _camLookCurrent.set(0, 1.15, 0);
+    this.camera.position.set(-0.22, 1.32, 3.92);
+    _camLookCurrent.set(0.32, 0.94, -0.35);
     this.camera.lookAt(_camLookCurrent);
 
     const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
@@ -474,7 +474,13 @@ export class KuresEngine {
       this.scene.remove(this.arenaHandle.group);
       this.arenaHandle.dispose();
     }
-    this.arenaHandle = buildArenaEnvironment(arenaId, this.scene, this.anisotropy, this.isSoftwareGl);
+    this.arenaHandle = buildArenaEnvironment(
+      arenaId,
+      this.scene,
+      this.anisotropy,
+      this.isSoftwareGl,
+      this.isMobileDevice,
+    );
     this.scene.add(this.arenaHandle.group);
   }
 
@@ -578,10 +584,11 @@ export class KuresEngine {
     if (this.cameraMode === 'title') {
       this.p1.rig.setWireframe(false);
       this.p2.rig.setWireframe(false);
-      this.p1.rig.root.position.set(-0.72, 0, 0.28);
-      this.p1.rig.root.rotation.y = 0.28;
+      this.p1.rig.root.position.set(-0.88, 0, 0.22);
+      this.p1.rig.root.rotation.y = 0.34;
       this.p1.rig.root.visible = true;
       this.p2.rig.root.visible = false;
+      this.p1.rig.playAction('hero', { fadeDuration: 0 });
     } else if (this.cameraMode === 'pedestal') {
       this.p1.rig.setWireframe(this.inspectorWireframe);
       this.p2.rig.setWireframe(this.inspectorWireframe);
@@ -2212,17 +2219,19 @@ export class KuresEngine {
     const narrowPullback = aspect < 1.0 ? 1 + (1.0 - aspect) * 0.68 : 1;
 
     if (this.cameraMode === 'title') {
-      const pan = Math.sin(this.elapsedTime * 0.28) * 0.24;
+      const pan = Math.sin(this.elapsedTime * 0.25) * 0.16;
       if (isPortrait) {
-        // Center hero slightly higher so bottom mobile menu card doesn't cover the wrestler
-        _camPosTarget.set(-0.68 + pan * 0.5, 1.38, 4.95 * narrowPullback * 0.78);
-        _camLookTarget.set(-0.68, 0.62, 0.24);
+        // Frame hero clearly in upper-center above compact bottom portrait menu
+        _camPosTarget.set(-0.44 + pan * 0.4, 1.38, 4.75 * narrowPullback * 0.8);
+        _camLookTarget.set(-0.38, 0.58, 0.16);
       } else if (isLandscapeCompact) {
-        _camPosTarget.set(-0.15 + pan * 0.7, 1.42, 4.72);
-        _camLookTarget.set(0.48, 0.94, -0.25);
+        // Hero stands prominent on left open mat while sleek right menu stays unobstructed
+        _camPosTarget.set(-0.18 + pan * 0.45, 1.35, 4.32);
+        _camLookTarget.set(0.42, 0.92, -0.28);
       } else {
-        _camPosTarget.set(-0.24 + pan, 1.36, 4.35);
-        _camLookTarget.set(0.38, 0.96, -0.35);
+        // Cinematic hero 3/4 framing: wrestler at ~32% viewport X, arena banner & mat clearly behind
+        _camPosTarget.set(-0.22 + pan, 1.32, 3.92);
+        _camLookTarget.set(0.32, 0.94, -0.35);
       }
     } else if (this.cameraMode === 'pedestal') {
       if (this.inspectorView === 'head') {

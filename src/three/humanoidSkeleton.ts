@@ -643,29 +643,35 @@ function createHeadSkinMaps(
   const sR = Math.round(stubbleCol.r * 255);
   const sG = Math.round(stubbleCol.g * 255);
   const sB = Math.round(stubbleCol.b * 255);
-  const stubble = ctx.createRadialGradient(uFront, ringY(7.8), 16, uFront, ringY(7.8), 108);
-  stubble.addColorStop(0, `rgba(${sR}, ${sG}, ${sB}, 0.14)`);
-  stubble.addColorStop(0.72, `rgba(${sR}, ${sG}, ${sB}, 0.06)`);
+  const stubble = ctx.createRadialGradient(uFront, ringY(7.8), 16, uFront, ringY(7.8), 112);
+  stubble.addColorStop(0, `rgba(${sR}, ${sG}, ${sB}, 0.16)`);
+  stubble.addColorStop(0.68, `rgba(${sR}, ${sG}, ${sB}, 0.08)`);
   stubble.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0)`);
   ctx.fillStyle = stubble;
-  ctx.fillRect(uFront - 116, ringY(11.2), 232, ringY(5.2) - ringY(11.2));
+  ctx.fillRect(uFront - 120, ringY(11.4), 240, ringY(5.0) - ringY(11.4));
 
-  // Warm cheekbone & temple subsurface flush (ring 12.6, ±84 px)
+  // Soft warm forehead/temple contour + warm cheekbone subsurface flush
+  const browHighlight = ctx.createRadialGradient(uFront, ringY(20.8), 8, uFront, ringY(20.8), 86);
+  browHighlight.addColorStop(0, 'rgba(255, 232, 212, 0.16)');
+  browHighlight.addColorStop(1, 'rgba(255, 232, 212, 0)');
+  ctx.fillStyle = browHighlight;
+  ctx.fillRect(uFront - 90, ringY(23.5), 180, 96);
+
   for (const side of [-1, 1]) {
     const cx = uFront + side * 84;
     const cy = ringY(12.6);
-    const cheek = ctx.createRadialGradient(cx, cy, 6, cx, cy, 48);
-    cheek.addColorStop(0, 'rgba(196, 86, 62, 0.18)');
-    cheek.addColorStop(1, 'rgba(196, 86, 62, 0)');
+    const cheek = ctx.createRadialGradient(cx, cy, 6, cx, cy, 50);
+    cheek.addColorStop(0, 'rgba(202, 88, 64, 0.20)');
+    cheek.addColorStop(1, 'rgba(202, 88, 64, 0)');
     ctx.fillStyle = cheek;
-    ctx.fillRect(cx - 52, cy - 52, 104, 104);
+    ctx.fillRect(cx - 54, cy - 54, 108, 108);
 
     // Subtle sculpted cheek hollow underneath zygomatic bone
-    const hollow = ctx.createRadialGradient(uFront + side * 94, ringY(10.8), 4, uFront + side * 94, ringY(10.8), 38);
-    hollow.addColorStop(0, 'rgba(68, 28, 16, 0.16)');
-    hollow.addColorStop(1, 'rgba(68, 28, 16, 0)');
+    const hollow = ctx.createRadialGradient(uFront + side * 94, ringY(10.6), 4, uFront + side * 94, ringY(10.6), 40);
+    hollow.addColorStop(0, 'rgba(62, 24, 12, 0.18)');
+    hollow.addColorStop(1, 'rgba(62, 24, 12, 0)');
     ctx.fillStyle = hollow;
-    ctx.fillRect(uFront + side * 94 - 40, ringY(10.8) - 40, 80, 80);
+    ctx.fillRect(uFront + side * 94 - 42, ringY(10.6) - 42, 84, 84);
   }
 
   // Crisp Eye Sockets, Eyelid Creases, Lashes & Tear Ducts (ring 16.0 = y=1.737, x = ±0.031 -> ±62 px)
@@ -674,21 +680,21 @@ function createHeadSkinMaps(
     const ex = uFront + side * 62;
     // Soft upper orbital shadow only (keeps eye bright and crisp, zero dark smudge)
     const sock = ctx.createRadialGradient(ex, eyeY - 12, 4, ex, eyeY - 6, 34);
-    sock.addColorStop(0, 'rgba(52, 24, 14, 0.30)');
-    sock.addColorStop(0.65, 'rgba(52, 24, 14, 0.10)');
-    sock.addColorStop(1, 'rgba(52, 24, 14, 0)');
+    sock.addColorStop(0, 'rgba(48, 20, 12, 0.34)');
+    sock.addColorStop(0.65, 'rgba(48, 20, 12, 0.12)');
+    sock.addColorStop(1, 'rgba(48, 20, 12, 0)');
     ctx.fillStyle = sock;
     ctx.fillRect(ex - 36, eyeY - 36, 72, 48);
 
     // Inner medial canthus (tear duct warm pink corner)
-    ctx.fillStyle = 'rgba(182, 92, 82, 0.65)';
+    ctx.fillStyle = 'rgba(186, 94, 84, 0.72)';
     ctx.beginPath();
     ctx.arc(ex - side * 19, eyeY + 1, 3.2, 0, Math.PI * 2);
     ctx.fill();
 
     // Crisp upper eyelid fold crease
-    ctx.strokeStyle = 'rgba(48, 22, 14, 0.56)';
-    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = 'rgba(44, 18, 10, 0.62)';
+    ctx.lineWidth = 2.5;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(ex - side * 20, eyeY - 10);
@@ -696,15 +702,15 @@ function createHeadSkinMaps(
     ctx.stroke();
 
     // Sharp dark upper lash line framing the top of eyeball cleanly
-    ctx.strokeStyle = 'rgba(16, 10, 8, 0.88)';
-    ctx.lineWidth = 4.2;
+    ctx.strokeStyle = 'rgba(14, 8, 6, 0.92)';
+    ctx.lineWidth = 4.4;
     ctx.beginPath();
     ctx.moveTo(ex - side * 19, eyeY - 2);
     ctx.quadraticCurveTo(ex, eyeY - 11, ex + side * 20, eyeY - 2);
     ctx.stroke();
 
     // Defined crisp lower lash rim & natural under-eye line
-    ctx.strokeStyle = 'rgba(42, 20, 12, 0.52)';
+    ctx.strokeStyle = 'rgba(42, 20, 12, 0.56)';
     ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.moveTo(ex - side * 16, eyeY + 8);
@@ -713,11 +719,11 @@ function createHeadSkinMaps(
 
     // Individual razor-sharp painted eyebrow strokes along brow line (ring 19.3)
     const browY = ringY(19.3);
-    ctx.strokeStyle = `rgba(${sR}, ${sG}, ${sB}, 0.78)`;
-    ctx.lineWidth = 2.2;
-    for (let k = -8; k <= 8; k++) {
-      const t = (k + 8) / 16;
-      const bx = ex - side * 24 + side * t * 48;
+    ctx.strokeStyle = `rgba(${sR}, ${sG}, ${sB}, 0.84)`;
+    ctx.lineWidth = 2.4;
+    for (let k = -9; k <= 9; k++) {
+      const t = (k + 9) / 18;
+      const bx = ex - side * 25 + side * t * 50;
       const arch = Math.sin(t * Math.PI) * -5;
       const by = browY + arch + (t > 0.65 ? (t - 0.65) * 8 : 0);
       ctx.beginPath();
@@ -729,20 +735,20 @@ function createHeadSkinMaps(
 
   // Crisp Nose Bridge Highlight, Tip Specular & Defined Nostrils (rings 11.8..18.5)
   const noseGrad = ctx.createLinearGradient(uFront - 12, 0, uFront + 12, 0);
-  noseGrad.addColorStop(0, 'rgba(65, 28, 14, 0.14)');
-  noseGrad.addColorStop(0.5, 'rgba(255, 236, 218, 0.24)');
-  noseGrad.addColorStop(1, 'rgba(65, 28, 14, 0.14)');
+  noseGrad.addColorStop(0, 'rgba(65, 28, 14, 0.16)');
+  noseGrad.addColorStop(0.5, 'rgba(255, 236, 218, 0.28)');
+  noseGrad.addColorStop(1, 'rgba(65, 28, 14, 0.16)');
   ctx.fillStyle = noseGrad;
   ctx.fillRect(uFront - 11, ringY(18.5), 22, ringY(12.2) - ringY(18.5));
 
   // Crisp nostrils & nasal alar wing contours
-  ctx.fillStyle = 'rgba(38, 14, 8, 0.72)';
+  ctx.fillStyle = 'rgba(36, 12, 7, 0.78)';
   ctx.beginPath();
   ctx.ellipse(uFront - 14, ringY(12.0), 6.5, 4.2, -0.25, 0, Math.PI * 2);
   ctx.ellipse(uFront + 14, ringY(12.0), 6.5, 4.2, 0.25, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(58, 24, 12, 0.34)';
+  ctx.strokeStyle = 'rgba(58, 24, 12, 0.36)';
   ctx.lineWidth = 2.4;
   for (const side of [-1, 1]) {
     ctx.beginPath();
@@ -750,7 +756,7 @@ function createHeadSkinMaps(
     ctx.stroke();
 
     // Subtle nasolabial fold lines
-    ctx.strokeStyle = 'rgba(64, 26, 12, 0.22)';
+    ctx.strokeStyle = 'rgba(64, 26, 12, 0.24)';
     ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.moveTo(uFront + side * 24, ringY(11.8));
@@ -759,13 +765,13 @@ function createHeadSkinMaps(
   }
 
   // Philtrum vertical groove between nose and upper lip
-  ctx.fillStyle = 'rgba(58, 24, 12, 0.16)';
+  ctx.fillStyle = 'rgba(58, 24, 12, 0.18)';
   ctx.fillRect(uFront - 5, ringY(11.6), 10, ringY(10.0) - ringY(11.6));
 
   // Crisp Sculpted Male Lips aligned to rings 8..10.5 (parting crease at ring 9.2)
   const lipMidY = ringY(9.2);
   // Slightly deeper muted upper lip with sharp Cupid's bow
-  ctx.fillStyle = 'rgba(136, 66, 56, 0.76)';
+  ctx.fillStyle = 'rgba(136, 66, 56, 0.78)';
   ctx.beginPath();
   ctx.moveTo(uFront - 34, lipMidY);
   ctx.quadraticCurveTo(uFront - 13, lipMidY - 12, uFront - 5, lipMidY - 9);
@@ -776,7 +782,7 @@ function createHeadSkinMaps(
   ctx.fill();
 
   // Warm fuller lower lip
-  ctx.fillStyle = 'rgba(156, 82, 70, 0.72)';
+  ctx.fillStyle = 'rgba(156, 82, 70, 0.74)';
   ctx.beginPath();
   ctx.moveTo(uFront - 31, lipMidY + 1);
   ctx.quadraticCurveTo(uFront, lipMidY + 18, uFront + 31, lipMidY + 1);
@@ -784,13 +790,13 @@ function createHeadSkinMaps(
   ctx.fill();
 
   // Soft lower lip highlight
-  ctx.fillStyle = 'rgba(255, 224, 210, 0.22)';
+  ctx.fillStyle = 'rgba(255, 224, 210, 0.24)';
   ctx.beginPath();
   ctx.ellipse(uFront, lipMidY + 8, 16, 4, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Razor-sharp lip parting crease
-  ctx.strokeStyle = 'rgba(42, 14, 10, 0.86)';
+  ctx.strokeStyle = 'rgba(42, 14, 10, 0.88)';
   ctx.lineWidth = 3.2;
   ctx.beginPath();
   ctx.moveTo(uFront - 33, lipMidY);
@@ -798,7 +804,7 @@ function createHeadSkinMaps(
   ctx.stroke();
 
   // Mentolabial shadow under lower lip (ring 7.6)
-  ctx.strokeStyle = 'rgba(54, 22, 10, 0.28)';
+  ctx.strokeStyle = 'rgba(54, 22, 10, 0.30)';
   ctx.lineWidth = 5;
   ctx.beginPath();
   ctx.moveTo(uFront - 18, ringY(7.6));
@@ -806,9 +812,9 @@ function createHeadSkinMaps(
   ctx.stroke();
 
   // Roughness differentiation: T-zone nose/forehead & lips slightly smoother than matte cheeks
-  rCtx.fillStyle = '#949494';
+  rCtx.fillStyle = '#929292';
   rCtx.fillRect(104, 106, 48, 96);
-  rCtx.fillStyle = '#888888';
+  rCtx.fillStyle = '#848484';
   rCtx.fillRect(110, Math.round((1 - 9.8 / 28) * 512), 36, 18);
 
   const map = new THREE.CanvasTexture(diffCanvas);
@@ -1071,13 +1077,13 @@ function createKurashJacketMaps(
   rCtx.fillStyle = '#dedede'; // matte quilted martial-arts cotton
   rCtx.fillRect(0, 0, 512, 512);
 
-  // Sashiko / traditional quilted Kurash cotton diamond weave (diffuse + bump)
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
-  ctx.lineWidth = 2;
-  bCtx.strokeStyle = 'rgba(235, 235, 235, 0.48)';
-  bCtx.lineWidth = 1.5;
+  // Sashiko / traditional quilted Kurash cotton diamond weave (crisper multi-layer weave + bump)
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.lineWidth = 1.8;
+  bCtx.strokeStyle = 'rgba(240, 240, 240, 0.54)';
+  bCtx.lineWidth = 1.6;
 
-  for (let i = -size; i < size * 2; i += 22) {
+  for (let i = -size; i < size * 2; i += 20) {
     ctx.beginPath();
     ctx.moveTo(i, 0);
     ctx.lineTo(i + size, size);
@@ -1087,7 +1093,7 @@ function createKurashJacketMaps(
     ctx.lineTo(i + size, 0);
     ctx.stroke();
   }
-  for (let i = -512; i < 1024; i += 11) {
+  for (let i = -512; i < 1024; i += 10) {
     bCtx.beginPath();
     bCtx.moveTo(i, 0);
     bCtx.lineTo(i + 512, 512);
@@ -1098,35 +1104,53 @@ function createKurashJacketMaps(
     bCtx.stroke();
   }
 
-  // Fine horizontal cotton grain
+  // Fine horizontal cotton grain + subtle quilted roughness variation
   for (let y = 0; y < 512; y += 3) {
-    bCtx.fillStyle = y % 6 === 0 ? 'rgba(60,60,60,0.22)' : 'rgba(200,200,200,0.12)';
+    bCtx.fillStyle = y % 6 === 0 ? 'rgba(55,55,55,0.24)' : 'rgba(205,205,205,0.14)';
     bCtx.fillRect(0, y, 512, 1);
   }
+  rCtx.strokeStyle = '#bcbcbc';
+  rCtx.lineWidth = 1.5;
+  for (let i = -512; i < 1024; i += 20) {
+    rCtx.beginPath();
+    rCtx.moveTo(i, 0);
+    rCtx.lineTo(i + 512, 512);
+    rCtx.stroke();
+  }
 
-  // Realistic vertical & waist-cinch cloth drape shading
-  for (let x = 0; x < size; x += 96) {
-    const g = ctx.createLinearGradient(x, 0, x + 96, 0);
-    g.addColorStop(0, 'rgba(0, 0, 0, 0.14)');
-    g.addColorStop(0.5, 'rgba(255, 255, 255, 0.045)');
-    g.addColorStop(1, 'rgba(0, 0, 0, 0.14)');
+  // Realistic vertical & waist-cinch cloth drape shading + diagonal tension folds from belt
+  for (let x = 0; x < size; x += 86) {
+    const g = ctx.createLinearGradient(x, 0, x + 86, 0);
+    g.addColorStop(0, 'rgba(0, 0, 0, 0.16)');
+    g.addColorStop(0.45, 'rgba(255, 255, 255, 0.06)');
+    g.addColorStop(1, 'rgba(0, 0, 0, 0.16)');
     ctx.fillStyle = g;
-    ctx.fillRect(x, 0, 96, size);
+    ctx.fillRect(x, 0, 86, size);
   }
 
   // Waist compression shadow & crease lines around belt height
   const waistFold = ctx.createLinearGradient(0, size * 0.54, 0, size * 0.74);
   waistFold.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  waistFold.addColorStop(0.45, 'rgba(0, 0, 0, 0.24)');
-  waistFold.addColorStop(0.55, 'rgba(0, 0, 0, 0.28)');
+  waistFold.addColorStop(0.45, 'rgba(0, 0, 0, 0.28)');
+  waistFold.addColorStop(0.55, 'rgba(0, 0, 0, 0.30)');
   waistFold.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = waistFold;
   ctx.fillRect(0, size * 0.54, size, size * 0.2);
 
+  // Subtle gold double stitching above hem & shoulder yoke line
+  ctx.strokeStyle = trimHex;
+  ctx.globalAlpha = 0.45;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, size * 0.14);
+  ctx.lineTo(size, size * 0.14);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+
   // Karakalpak geometric embroidered border along bottom skirt hem (u=0..size, bottom edge)
   drawEmbroideryBand(ctx, 0, size - 62, size, 48, trimHex);
 
-  // Tailored small chest emblem crest on left upper chest (u ≈ 0.16, canvasY ≈ 0.28 * size)
+  // Tailored small chest emblem crest on left upper chest (u ≈ 0.145, canvasY ≈ 0.275 * size)
   const badgeX = Math.round(size * 0.145);
   const badgeY = Math.round(size * 0.275);
   ctx.fillStyle = '#0f172a';
@@ -1413,71 +1437,94 @@ export function buildAnatomicalSkinnedWrestler(
     beltMaps.bumpMap,
   );
 
-  // Realistic non-plastic PBR materials with balanced IBL so facial relief & cloth folds read crisply
-  const headSkinMat = new THREE.MeshStandardMaterial({
+  // Realistic PBR cloth & skin materials with physical sheen for crisp fabric light response
+  const headSkinMat = new THREE.MeshPhysicalMaterial({
     map: headSkinMaps.map,
     bumpMap: headSkinMaps.bumpMap,
-    bumpScale: 0.0045,
+    bumpScale: 0.0042,
     roughnessMap: headSkinMaps.roughnessMap,
-    roughness: 0.64,
+    roughness: 0.62,
     metalness: 0.01,
-    envMapIntensity: 0.42,
+    sheen: 0.22,
+    sheenRoughness: 0.68,
+    sheenColor: new THREE.Color('#ffbfa3'),
+    clearcoat: 0.04,
+    clearcoatRoughness: 0.72,
+    envMapIntensity: 0.44,
   });
-  const limbSkinMat = new THREE.MeshStandardMaterial({
+  const limbSkinMat = new THREE.MeshPhysicalMaterial({
     map: limbSkinMaps.map,
     bumpMap: limbSkinMaps.bumpMap,
-    bumpScale: 0.0035,
+    bumpScale: 0.0032,
     roughnessMap: limbSkinMaps.roughnessMap,
-    roughness: 0.66,
+    roughness: 0.64,
     metalness: 0.01,
-    envMapIntensity: 0.45,
+    sheen: 0.2,
+    sheenRoughness: 0.7,
+    sheenColor: new THREE.Color('#ffbfa3'),
+    envMapIntensity: 0.46,
   });
-  const chapanMat = new THREE.MeshStandardMaterial({
+  const chapanMat = new THREE.MeshPhysicalMaterial({
     map: jacketMaps.map,
     bumpMap: jacketMaps.bumpMap,
-    bumpScale: 0.017,
+    bumpScale: 0.02,
     roughnessMap: jacketMaps.roughnessMap,
-    roughness: 0.88,
+    roughness: 0.84,
     metalness: 0.02,
-    envMapIntensity: 0.55,
+    sheen: 0.72,
+    sheenRoughness: 0.74,
+    sheenColor: new THREE.Color('#c8ddff'),
+    envMapIntensity: 0.58,
     side: THREE.DoubleSide,
   });
-  const lapelMat = new THREE.MeshStandardMaterial({
+  const lapelMat = new THREE.MeshPhysicalMaterial({
     map: lapelMaps.map,
     bumpMap: lapelMaps.bumpMap,
-    bumpScale: 0.018,
-    roughness: 0.80,
-    metalness: 0.08,
-    envMapIntensity: 0.65,
+    bumpScale: 0.02,
+    roughness: 0.74,
+    metalness: 0.1,
+    sheen: 0.85,
+    sheenRoughness: 0.52,
+    sheenColor: new THREE.Color('#ffe7a8'),
+    envMapIntensity: 0.68,
     side: THREE.DoubleSide,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  const trouserMat = new THREE.MeshStandardMaterial({
+  const trouserMat = new THREE.MeshPhysicalMaterial({
     map: trouserMaps.map,
     bumpMap: trouserMaps.bumpMap,
-    bumpScale: 0.012,
-    roughness: 0.91,
+    bumpScale: 0.014,
+    roughness: 0.88,
     metalness: 0.01,
-    envMapIntensity: 0.5,
+    sheen: 0.62,
+    sheenRoughness: 0.8,
+    sheenColor: new THREE.Color('#ffffff'),
+    envMapIntensity: 0.52,
     side: THREE.DoubleSide,
   });
-  const beltMat = new THREE.MeshStandardMaterial({
+  const beltMat = new THREE.MeshPhysicalMaterial({
     map: beltMaps.map,
     bumpMap: beltMaps.bumpMap,
-    bumpScale: 0.014,
-    roughness: 0.78,
+    bumpScale: 0.016,
+    roughness: 0.74,
     metalness: 0.02,
-    envMapIntensity: 0.55,
+    sheen: 0.82,
+    sheenRoughness: 0.58,
+    sheenColor: new THREE.Color('#ff9d8f'),
+    envMapIntensity: 0.58,
   });
-  const hairMat = new THREE.MeshStandardMaterial({
+  const hairMat = new THREE.MeshPhysicalMaterial({
     map: hairMaps.map,
     bumpMap: hairMaps.bumpMap,
-    bumpScale: 0.014,
-    roughness: 0.76,
+    bumpScale: 0.015,
+    roughness: 0.72,
     metalness: 0.04,
-    envMapIntensity: 0.45,
+    sheen: 0.55,
+    sheenRoughness: 0.44,
+    sheenColor: new THREE.Color('#5a4e46'),
+    envMapIntensity: 0.48,
   });
   const scleraMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color('#f8f6f2'),
@@ -1650,9 +1697,24 @@ export function buildAnatomicalSkinnedWrestler(
     ],
   }));
 
+  // Natural anatomical chest sternum V-opening visible cleanly between the crossed jacket lapels
+  const chestVPart: LoftPart = {
+    radialSegments: 14,
+    capStart: true,
+    capEnd: true,
+    uvRect: LIMB_UV_RECT,
+    rings: [
+      { center: [0, 1.335, 0.172], rx: 0.016, rz: 0.012, weights: [['mixamorigSpine2', 0.8], ['mixamorigSpine1', 0.2]] },
+      { center: [0, 1.405, 0.158], rx: 0.044, rz: 0.016, weights: [['mixamorigSpine2', 0.9], ['mixamorigNeck', 0.1]] },
+      { center: [0, 1.472, 0.118], rx: 0.068, rz: 0.022, weights: [['mixamorigNeck', 0.55], ['mixamorigSpine2', 0.45]] },
+      { center: [0, 1.522, 0.068], rx: 0.056, rz: 0.024, weights: [['mixamorigNeck', 0.8], ['mixamorigSpine2', 0.2]] },
+    ],
+  };
+
   const limbGeo = buildSkinnedGeometryFromParts(
     [
       ...earParts,
+      chestVPart,
       ...createArmParts(1),
       ...createArmParts(-1),
       ...createLowerLegAndFootParts(1),
@@ -1818,14 +1880,14 @@ export function buildAnatomicalSkinnedWrestler(
   // 4. PROPERLY FITTED FULL-COVERAGE TRADITIONAL KURASH JACKET (Chapan / Yaktak)
   // Tailored broad shoulders, sculpted chest, tight belt cinch, and cleanly flared skirt covering trousers!
   const jacketTorsoRings: LoftRing[] = [
-    // Skirt hem (mid-thigh, cleanly enclosing upper trousers with ample clearance in combat stance)
+    // Skirt hem (mid-thigh, cleanly enclosing upper trousers with natural drape pleats)
     {
-      center: [0, 0.70, 0],
-      rx: 0.270,
-      rz: 0.228,
+      center: [0, 0.692, 0],
+      rx: 0.278,
+      rz: 0.236,
       weights: [['mixamorigHips', 0.88], ['mixamorigSpine', 0.12]],
       modulate: (t) => ({
-        dr: 1 + Math.sin(t * 6) * 0.020,
+        dr: 1 + Math.sin(t * 6) * 0.022,
         dx: 0,
         dy: 0,
         dz: 0,
@@ -1833,12 +1895,12 @@ export function buildAnatomicalSkinnedWrestler(
     },
     // Lower skirt
     {
-      center: [0, 0.78, 0.003],
-      rx: 0.252,
-      rz: 0.214,
+      center: [0, 0.778, 0.003],
+      rx: 0.258,
+      rz: 0.218,
       weights: [['mixamorigHips', 0.78], ['mixamorigSpine', 0.22]],
       modulate: (t) => ({
-        dr: 1 + Math.sin(t * 7 + 0.5) * 0.018,
+        dr: 1 + Math.sin(t * 7 + 0.5) * 0.020,
         dx: 0,
         dy: 0,
         dz: 0,
@@ -1847,11 +1909,11 @@ export function buildAnatomicalSkinnedWrestler(
     // Mid-hip drape
     {
       center: [0, 0.86, 0.005],
-      rx: 0.230,
-      rz: 0.194,
+      rx: 0.234,
+      rz: 0.198,
       weights: [['mixamorigHips', 0.65], ['mixamorigSpine', 0.35]],
       modulate: (t) => ({
-        dr: 1 + Math.sin(t * 6 + 1.1) * 0.016,
+        dr: 1 + Math.sin(t * 6 + 1.1) * 0.017,
         dx: 0,
         dy: 0,
         dz: 0,
@@ -2077,15 +2139,15 @@ export function buildAnatomicalSkinnedWrestler(
           modulate: (t) => ({ dr: 1 + Math.cos(t * 6) * 0.020, dx: 0, dy: 0, dz: 0 }),
         },
         {
-          center: [side * 0.110, 0.672, 0],
-          rx: 0.102,
-          rz: 0.102,
+          center: [side * 0.106, 0.672, 0],
+          rx: 0.096,
+          rz: 0.096,
           weights: [[upLeg, 0.88], ['mixamorigHips', 0.12]],
           modulate: (t) => ({ dr: 1 + Math.sin(t * 5) * 0.014, dx: 0, dy: 0, dz: 0 }),
         },
-        // Taper sharply inward inside chapan skirt hem (y=0.70..0.795) -> zero clipping in bent-knee stance!
-        { center: [side * 0.082, 0.735, 0], rx: 0.072, rz: 0.076, weights: [[upLeg, 0.45], ['mixamorigHips', 0.55]] },
-        { center: [side * 0.060, 0.795, 0], rx: 0.058, rz: 0.064, weights: [['mixamorigHips', 0.90], [upLeg, 0.10]] },
+        // Taper cleanly inward inside chapan skirt hem (y=0.69..0.795) -> zero clipping in deep hip throws!
+        { center: [side * 0.078, 0.735, 0], rx: 0.068, rz: 0.070, weights: [[upLeg, 0.45], ['mixamorigHips', 0.55]] },
+        { center: [side * 0.056, 0.795, 0], rx: 0.054, rz: 0.058, weights: [['mixamorigHips', 0.90], [upLeg, 0.10]] },
       ],
     };
   };

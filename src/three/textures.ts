@@ -75,76 +75,139 @@ export function createWrestlingMatTexture(anisotropy = 4): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  // Rich royal blue outer mat
-  const baseGrad = ctx.createRadialGradient(size / 2, size / 2, 120, size / 2, size / 2, size * 0.72);
-  baseGrad.addColorStop(0, '#235ab0');
-  baseGrad.addColorStop(0.6, '#1a458a');
-  baseGrad.addColorStop(1, '#123163');
-  ctx.fillStyle = baseGrad;
-  ctx.fillRect(0, 0, size, size);
-
   const cx = size / 2;
   const cy = size / 2;
 
-  // Crimson outer warning ring
-  ctx.beginPath();
-  ctx.arc(cx, cy, 456, 0, Math.PI * 2);
-  ctx.fillStyle = '#9f1d24';
-  ctx.fill();
+  // Deep championship royal-blue outer apron mat
+  const baseGrad = ctx.createRadialGradient(cx, cy, 90, cx, cy, size * 0.72);
+  baseGrad.addColorStop(0, '#1f58b2');
+  baseGrad.addColorStop(0.58, '#174288');
+  baseGrad.addColorStop(1, '#0e2959');
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, size, size);
 
-  // Subtle gold hairline separating warning ring
-  ctx.beginPath();
-  ctx.arc(cx, cy, 404, 0, Math.PI * 2);
-  ctx.fillStyle = '#eab349';
-  ctx.fill();
-
-  // Wide golden-yellow inner combat ring
-  const yellowGrad = ctx.createRadialGradient(cx, cy, 240, cx, cy, 400);
-  yellowGrad.addColorStop(0, '#e3a835');
-  yellowGrad.addColorStop(1, '#c98a22');
-  ctx.beginPath();
-  ctx.arc(cx, cy, 396, 0, Math.PI * 2);
-  ctx.fillStyle = yellowGrad;
-  ctx.fill();
-
-  // Inner royal blue wrestling circle
-  const innerBlue = ctx.createRadialGradient(cx, cy, 20, cx, cy, 295);
-  innerBlue.addColorStop(0, '#265fb8');
-  innerBlue.addColorStop(1, '#1b478e');
-  ctx.beginPath();
-  ctx.arc(cx, cy, 292, 0, Math.PI * 2);
-  ctx.fillStyle = innerBlue;
-  ctx.fill();
-
-  // Crisp gold inner circle ring (like center ring in championship arena)
-  ctx.beginPath();
-  ctx.arc(cx, cy, 98, 0, Math.PI * 2);
-  ctx.strokeStyle = '#eab349';
-  ctx.lineWidth = 10;
-  ctx.stroke();
-
-  // Subtle Uzbek 8-pointed Girih star & rosette medallion inside center circle
+  // Subtle Uzbek corner geometric ornamental frames on outer blue mat corners
   ctx.save();
-  ctx.translate(cx, cy);
-  ctx.strokeStyle = 'rgba(255, 224, 145, 0.28)';
-  ctx.lineWidth = 3.5;
-  ctx.strokeRect(-54, -54, 108, 108);
-  ctx.rotate(Math.PI / 4);
-  ctx.strokeRect(-54, -54, 108, 108);
-  ctx.strokeStyle = 'rgba(255, 224, 145, 0.2)';
-  ctx.lineWidth = 2.5;
-  for (let i = 0; i < 8; i++) {
-    ctx.rotate(Math.PI / 4);
+  ctx.strokeStyle = 'rgba(234, 179, 73, 0.34)';
+  ctx.lineWidth = 3;
+  for (const [ox, oy, sx, sy] of [
+    [64, 64, 1, 1],
+    [size - 64, 64, -1, 1],
+    [64, size - 64, 1, -1],
+    [size - 64, size - 64, -1, -1],
+  ]) {
     ctx.beginPath();
-    ctx.moveTo(22, 0);
-    ctx.quadraticCurveTo(54, -20, 82, 0);
-    ctx.quadraticCurveTo(54, 20, 22, 0);
+    ctx.moveTo(ox, oy + sy * 88);
+    ctx.lineTo(ox, oy);
+    ctx.lineTo(ox + sx * 88, oy);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(ox + sx * 14, oy + sy * 56);
+    ctx.lineTo(ox + sx * 14, oy + sy * 14);
+    ctx.lineTo(ox + sx * 56, oy + sy * 14);
     ctx.stroke();
   }
   ctx.restore();
 
-  // Subtle padded mat tile seam grid + vinyl surface grain
-  ctx.strokeStyle = 'rgba(8, 16, 36, 0.16)';
+  // Crisp outer white championship square boundary
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(42, 42, size - 84, size - 84);
+
+  // Yellow-gold passivity & warning outer combat ring
+  const yellowGrad = ctx.createRadialGradient(cx, cy, 310, cx, cy, 444);
+  yellowGrad.addColorStop(0, '#eab336');
+  yellowGrad.addColorStop(0.7, '#d99824');
+  yellowGrad.addColorStop(1, '#c58219');
+  ctx.beginPath();
+  ctx.arc(cx, cy, 442, 0, Math.PI * 2);
+  ctx.fillStyle = yellowGrad;
+  ctx.fill();
+
+  // Crisp white outer boundary ring separating royal blue apron & yellow zone
+  ctx.beginPath();
+  ctx.arc(cx, cy, 442, 0, Math.PI * 2);
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 7;
+  ctx.stroke();
+
+  // Crimson accent hairline inside yellow ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, 376, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(159, 29, 36, 0.72)';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+
+  // Inner royal-blue main Kurash fighting circle
+  const innerBlue = ctx.createRadialGradient(cx, cy, 16, cx, cy, 336);
+  innerBlue.addColorStop(0, '#2563c4');
+  innerBlue.addColorStop(0.68, '#1a4996');
+  innerBlue.addColorStop(1, '#143875');
+  ctx.beginPath();
+  ctx.arc(cx, cy, 336, 0, Math.PI * 2);
+  ctx.fillStyle = innerBlue;
+  ctx.fill();
+
+  // Crisp white inner circle boundary line
+  ctx.beginPath();
+  ctx.arc(cx, cy, 336, 0, Math.PI * 2);
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 7;
+  ctx.stroke();
+
+  // Crisp yellow inner tactical circle
+  ctx.beginPath();
+  ctx.arc(cx, cy, 240, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+
+  // Center championship gold + white dual ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, 108, 0, Math.PI * 2);
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, 98, 0, Math.PI * 2);
+  ctx.strokeStyle = '#eab349';
+  ctx.lineWidth = 8;
+  ctx.stroke();
+
+  // Wrestler starting zone lines (left & right crisp white / yellow marks)
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(cx - 164, cy - 34, 8, 68);
+  ctx.fillStyle = '#eab349';
+  ctx.fillRect(cx + 156, cy - 34, 8, 68);
+
+  // Subtle Uzbek 8-pointed Girih star & Samarkand rosette medallion inside center circle
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.strokeStyle = 'rgba(255, 232, 168, 0.34)';
+  ctx.lineWidth = 3.2;
+  ctx.strokeRect(-52, -52, 104, 104);
+  ctx.rotate(Math.PI / 4);
+  ctx.strokeRect(-52, -52, 104, 104);
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.24)';
+  ctx.lineWidth = 2.2;
+  for (let i = 0; i < 8; i++) {
+    ctx.rotate(Math.PI / 4);
+    ctx.beginPath();
+    ctx.moveTo(20, 0);
+    ctx.quadraticCurveTo(52, -18, 82, 0);
+    ctx.quadraticCurveTo(52, 18, 20, 0);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.arc(0, 0, 18, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(234, 179, 73, 0.48)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.restore();
+
+  // Subtle padded tatami/vinyl tile seam grid
+  ctx.strokeStyle = 'rgba(6, 12, 28, 0.14)';
   ctx.lineWidth = 2;
   const tile = 128;
   for (let i = tile; i < size; i += tile) {
@@ -158,10 +221,10 @@ export function createWrestlingMatTexture(anisotropy = 4): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  // Outer gold safety perimeter line
-  ctx.strokeStyle = 'rgba(234, 179, 73, 0.65)';
-  ctx.lineWidth = 7;
-  ctx.strokeRect(18, 18, size - 36, size - 36);
+  // Outer perimeter gold edge line
+  ctx.strokeStyle = 'rgba(234, 179, 73, 0.78)';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(16, 16, size - 32, size - 32);
 
   return finalizeColorTexture(canvas, anisotropy);
 }
