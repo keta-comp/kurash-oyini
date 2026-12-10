@@ -415,7 +415,7 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
                   {cloudStatus && (
                     <div className="text-[10px] text-sky-300 font-medium">{cloudStatus}</div>
                   )}
-                  {globalGlb && onPublishGlobalCloud && cloudProgress === null && (
+                  {customGlb && onPublishGlobalCloud && cloudProgress === null && (
                     <button
                       type="button"
                       disabled={glbBusy}
@@ -429,7 +429,7 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
                       <span>
                         {cloudSignedIn
                           ? 'Hamma telefonga qayta ulashish'
-                          : 'Hamma telefonda ko‘rinishi uchun ulashish (Google)'}
+                          : 'Barcha qurilmalarga umumiy o‘rnatish'}
                       </span>
                     </button>
                   )}

@@ -76,7 +76,7 @@ service cloud.firestore {
       && data.byteLength is int && data.byteLength >= 0 && data.byteLength <= 33554432
       && data.version is int && data.version >= 0 && data.version <= 1000000000
       && data.uploaderUid is string && data.uploaderUid.size() >= 1 && data.uploaderUid.size() <= 128
-      && data.uploaderUid == request.auth.uid
+      && matchesCallerOrGuest(data.uploaderUid)
       && data.uploaderName is string && data.uploaderName.size() >= 1 && data.uploaderName.size() <= 64
       && data.updatedAt == request.time;
     }
@@ -88,7 +88,7 @@ service cloud.firestore {
       && data.version is int && data.version >= 1 && data.version <= 1000000000
       && data.data is bytes && data.data.size() >= 1 && data.data.size() <= 550000
       && data.uploaderUid is string && data.uploaderUid.size() >= 1 && data.uploaderUid.size() <= 128
-      && data.uploaderUid == request.auth.uid
+      && matchesCallerOrGuest(data.uploaderUid)
       && data.updatedAt == request.time;
     }
 
@@ -182,13 +182,20 @@ service cloud.firestore {
       allow get: if isValidId(docId) && docId == 'connection';
     }
 
-    // Global shared 3D wrestler model (readable by all visitors; writable by verified signed-in users)
+    // Global shared 3D wrestler model (readable by all visitors; publishable by verified users or original creator session)
     match /site_assets/{assetId} {
       allow get: if isValidId(assetId);
-      allow create, update: if isVerifiedUser()
-        && isValidId(assetId)
+      allow create: if isValidId(assetId)
         && assetId == 'global_wrestler'
         && isValidSiteAsset(incoming());
+      allow update: if isValidId(assetId)
+        && assetId == 'global_wrestler'
+        && isValidSiteAsset(incoming())
+        && (
+          isVerifiedUser()
+          || existing().version == 0
+          || existing().uploaderUid == incoming().uploaderUid
+        );
       allow delete: if isVerifiedUser()
         && isValidId(assetId)
         && assetId == 'global_wrestler'
@@ -196,12 +203,16 @@ service cloud.firestore {
 
       match /chunks/{chunkId} {
         allow get: if isValidId(assetId) && isValidId(chunkId);
-        allow create, update: if isVerifiedUser()
-          && isValidId(assetId)
+        allow create, update: if isValidId(assetId)
           && assetId == 'global_wrestler'
           && isValidId(chunkId)
           && isValidSiteAssetChunk(incoming())
-          && exists(/databases/$(database)/documents/site_assets/$(assetId));
+          && exists(/databases/$(database)/documents/site_assets/$(assetId))
+          && (
+            isVerifiedUser()
+            || get(/databases/$(database)/documents/site_assets/$(assetId)).data.version == 0
+            || get(/databases/$(database)/documents/site_assets/$(assetId)).data.uploaderUid == incoming().uploaderUid
+          );
         allow delete: if isVerifiedUser()
           && isValidId(assetId)
           && assetId == 'global_wrestler'

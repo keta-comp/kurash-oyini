@@ -46,7 +46,12 @@ import {
   TournamentState,
   WrestlingTechniqueId,
 } from './types/game';
-import { deletePersistedGLB, getPersistedGLB, savePersistedGLB } from './utils/glbStorage';
+import {
+  deletePersistedGLB,
+  getPersistedGLB,
+  loadAllPersistedGLBs,
+  savePersistedGLB,
+} from './utils/glbStorage';
 import { loadSaveData, resetSaveData, saveSaveData, xpForNextLevel } from './utils/storage';
 
 function buildInitialTournament(playerFighterId: string): TournamentState {
@@ -370,9 +375,40 @@ export default function App() {
               s.equippedOutfitId,
             );
           }
+        } else if (!cancelled && !cloudMeta) {
+          // If this device already has a locally uploaded GLB in IndexedDB and cloud is still empty,
+          // automatically publish it globally so every phone and computer receives the same characters!
+          const globalRec = await getPersistedGLB(GLOBAL_GLB_KEY);
+          const fallbackRec = globalRec ?? (await loadAllPersistedGLBs())[0] ?? null;
+          if (fallbackRec && (fallbackRec.buffer || fallbackRec.url)) {
+            if (fallbackRec.slotKey !== GLOBAL_GLB_KEY && fallbackRec.buffer) {
+              await importGLBCharacterBuffer(
+                GLOBAL_GLB_KEY,
+                fallbackRec.buffer.slice(0),
+                fallbackRec.name,
+              ).catch(() => {});
+            }
+            setCloudProgress(0);
+            setCloudStatus('3D polvon barcha qurilmalarga ulashilmoqda...');
+            const meta = await publishGlobalGLBToCloud({
+              name: fallbackRec.name,
+              sourceType: fallbackRec.sourceType,
+              buffer: fallbackRec.buffer,
+              url: fallbackRec.url,
+              uploaderName: saveRef.current.playerName,
+              onProgress: (pct) => {
+                if (!cancelled) setCloudProgress(pct);
+              },
+            });
+            if (!cancelled) {
+              setCloudProgress(null);
+              setCloudStatus(`Barcha telefonlarga o‘rnatildi: ${meta.name}`);
+              setGlbVersion((v) => v + 1);
+            }
+          }
         }
       } catch {
-        // Offline or network hiccup
+        if (!cancelled) setCloudProgress(null);
       }
     })();
     return () => {
@@ -479,26 +515,33 @@ export default function App() {
   };
 
   const handlePublishSavedGlobalToCloud = async () => {
-    const rec = await getPersistedGLB(GLOBAL_GLB_KEY);
-    if (!rec) return;
-    if (!auth.currentUser) {
-      try {
-        const u = await signInWithGoogle();
-        setFirebaseUser(u);
-      } catch (err) {
-        setCloudStatus(formatFirebaseAuthError(err));
-        return;
-      }
+    let rec = await getPersistedGLB(GLOBAL_GLB_KEY);
+    if (!rec) {
+      const allRecs = await loadAllPersistedGLBs();
+      rec = allRecs[0] ?? null;
     }
-    if (!auth.currentUser) return;
+    if (!rec) return;
+    if (rec.slotKey !== GLOBAL_GLB_KEY && rec.buffer) {
+      await importGLBCharacterBuffer(GLOBAL_GLB_KEY, rec.buffer.slice(0), rec.name);
+      await savePersistedGLB({
+        slotKey: GLOBAL_GLB_KEY,
+        name: rec.name,
+        sourceType: rec.sourceType,
+        buffer: rec.buffer,
+        url: rec.url,
+        updatedAt: Date.now(),
+      });
+      setGlbVersion((v) => v + 1);
+    }
     setCloudProgress(0);
-    setCloudStatus('Bulutga yuklanmoqda...');
+    setCloudStatus('Barcha qurilmalarga ulashilmoqda...');
     try {
       const meta = await publishGlobalGLBToCloud({
         name: rec.name,
         sourceType: rec.sourceType,
         buffer: rec.buffer,
         url: rec.url,
+        uploaderName: saveRef.current.playerName,
         onProgress: (pct) => setCloudProgress(pct),
       });
       setCloudStatus(`Hamma telefonga ulashildi (${meta.name})`);
@@ -580,6 +623,20 @@ export default function App() {
       {/* Isolated Persistent 3D WebGL Viewport */}
       <div ref={canvasMountRef} className="absolute inset-0 w-full h-full" />
       <LandscapeGate />
+
+      {cloudProgress !== null && (
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-4 py-2 rounded-xl bg-slate-950/90 border border-sky-400/50 shadow-lg flex flex-col gap-1 min-w-[230px]">
+          <div className="text-[11px] font-bold text-sky-200 text-center">
+            {cloudStatus || '3D polvon umumiy o‘rnatilmoqda...'} ({cloudProgress}%)
+          </div>
+          <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+            <div
+              className="h-full bg-sky-400 transition-all duration-150"
+              style={{ width: `${cloudProgress}%` }}
+            />
+          </div>
+        </div>
+      )}
 
       {screen === 'title' && (
         <TitleScreen
@@ -761,28 +818,25 @@ export default function App() {
             engineRef.current?.setShowcaseFighters(fighterId, p2FighterId, save.equippedOutfitId);
 
             if (applyAll) {
-              if (auth.currentUser) {
-                setCloudProgress(0);
-                setCloudStatus('Hamma qurilmaga yuklanmoqda...');
-                try {
-                  const meta = await publishGlobalGLBToCloud({
-                    name: template.name,
-                    sourceType: 'file',
-                    buffer,
-                    onProgress: (pct) => setCloudProgress(pct),
-                  });
-                  setCloudStatus(`Hamma telefonda faol: ${meta.name}`);
-                } catch (err) {
-                  setCloudStatus(
-                    err instanceof Error
-                      ? err.message
-                      : 'Bu qurilmada saqlandi (bulutga chiqarishda xato)',
-                  );
-                } finally {
-                  setCloudProgress(null);
-                }
-              } else {
-                setCloudStatus('Bu qurilmada saqlandi. Hamma telefonga ulashish uchun pastdagi tugmani bosing.');
+              setCloudProgress(0);
+              setCloudStatus('Hamma qurilmaga yuklanmoqda...');
+              try {
+                const meta = await publishGlobalGLBToCloud({
+                  name: template.name,
+                  sourceType: 'file',
+                  buffer,
+                  uploaderName: saveRef.current.playerName,
+                  onProgress: (pct) => setCloudProgress(pct),
+                });
+                setCloudStatus(`Hamma telefonda faol: ${meta.name}`);
+              } catch (err) {
+                setCloudStatus(
+                  err instanceof Error
+                    ? err.message
+                    : 'Bu qurilmada saqlandi (bulutga chiqarishda xato)',
+                );
+              } finally {
+                setCloudProgress(null);
               }
             }
           }}
@@ -800,26 +854,21 @@ export default function App() {
             engineRef.current?.setShowcaseFighters(fighterId, p2FighterId, save.equippedOutfitId);
 
             if (applyAll) {
-              if (auth.currentUser) {
-                setCloudProgress(0);
-                setCloudStatus('Bulutga ulashilmoqda...');
-                try {
-                  const meta = await publishGlobalGLBToCloud({
-                    name: template.name,
-                    sourceType: 'url',
-                    url,
-                    onProgress: (pct) => setCloudProgress(pct),
-                  });
-                  setCloudStatus(`Hamma telefonda faol: ${meta.name}`);
-                } catch (err) {
-                  setCloudStatus(
-                    err instanceof Error ? err.message : 'Bu qurilmada saqlandi',
-                  );
-                } finally {
-                  setCloudProgress(null);
-                }
-              } else {
-                setCloudStatus('Bu qurilmada saqlandi. Hamma telefonga ulashish uchun pastdagi tugmani bosing.');
+              setCloudProgress(0);
+              setCloudStatus('Bulutga ulashilmoqda...');
+              try {
+                const meta = await publishGlobalGLBToCloud({
+                  name: template.name,
+                  sourceType: 'url',
+                  url,
+                  uploaderName: saveRef.current.playerName,
+                  onProgress: (pct) => setCloudProgress(pct),
+                });
+                setCloudStatus(`Hamma telefonda faol: ${meta.name}`);
+              } catch (err) {
+                setCloudStatus(err instanceof Error ? err.message : 'Bu qurilmada saqlandi');
+              } finally {
+                setCloudProgress(null);
               }
             }
           }}

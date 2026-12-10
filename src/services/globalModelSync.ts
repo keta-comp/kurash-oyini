@@ -1,5 +1,5 @@
 import { Bytes, doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, getGuestPlayerId, handleFirestoreError, OperationType } from '../firebase';
 import {
   getCustomGLBCharacter,
   GLOBAL_GLB_KEY,
@@ -127,20 +127,21 @@ export async function publishGlobalGLBToCloud(params: {
   sourceType: 'file' | 'url';
   buffer?: ArrayBuffer;
   url?: string;
+  uploaderName?: string;
   onProgress?: (pct: number) => void;
 }): Promise<GlobalCloudModelMeta> {
   const user = auth.currentUser;
-  if (!user) {
-    throw new Error('Bulutga saqlash uchun avval Google akkauntga kiring');
-  }
+  const uploaderUid = user?.uid || getGuestPlayerId();
+  const cleanName = (params.name || 'Kurash_Polvon.glb').slice(0, 120);
+  const uploaderName = (
+    user?.displayName ||
+    user?.email?.split('@')[0] ||
+    params.uploaderName ||
+    'Admin'
+  ).slice(0, 64);
 
   const metaRef = doc(db, GLOBAL_ASSET_COLLECTION, GLOBAL_ASSET_DOC);
   const metaPath = `${GLOBAL_ASSET_COLLECTION}/${GLOBAL_ASSET_DOC}`;
-  const cleanName = (params.name || 'Kurash_Polvon.glb').slice(0, 120);
-  const uploaderName = (user.displayName || user.email?.split('@')[0] || 'Foydalanuvchi').slice(
-    0,
-    64,
-  );
 
   let currentVersion = 0;
   let docExists = false;
@@ -167,7 +168,7 @@ export async function publishGlobalGLBToCloud(params: {
       totalChunks: 0,
       byteLength: 0,
       version: nextVersion,
-      uploaderUid: user.uid,
+      uploaderUid,
       uploaderName,
       updatedAt: serverTimestamp(),
     };
@@ -193,7 +194,7 @@ export async function publishGlobalGLBToCloud(params: {
       totalChunks: 0,
       byteLength: 0,
       version: nextVersion,
-      uploaderUid: user.uid,
+      uploaderUid,
       uploaderName,
     };
   }
@@ -221,7 +222,7 @@ export async function publishGlobalGLBToCloud(params: {
         totalChunks: 0,
         byteLength: 0,
         version: 0,
-        uploaderUid: user.uid,
+        uploaderUid,
         uploaderName,
         updatedAt: serverTimestamp(),
       });
@@ -248,7 +249,7 @@ export async function publishGlobalGLBToCloud(params: {
               index: idx,
               version: nextVersion,
               data: Bytes.fromUint8Array(slice),
-              uploaderUid: user.uid,
+              uploaderUid,
               updatedAt: serverTimestamp(),
             });
           } catch (err) {
@@ -272,7 +273,7 @@ export async function publishGlobalGLBToCloud(params: {
       totalChunks,
       byteLength: bytes.byteLength,
       version: nextVersion,
-      uploaderUid: user.uid,
+      uploaderUid,
       uploaderName,
       updatedAt: serverTimestamp(),
     });
@@ -298,7 +299,7 @@ export async function publishGlobalGLBToCloud(params: {
     totalChunks,
     byteLength: bytes.byteLength,
     version: nextVersion,
-    uploaderUid: user.uid,
+    uploaderUid,
     uploaderName,
   };
 }
