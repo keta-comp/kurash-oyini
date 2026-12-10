@@ -13,9 +13,12 @@ import { VsScreen } from './components/VsScreen';
 import { ACHIEVEMENTS, FIGHTERS, getFighterById, OUTFITS } from './data/gameData';
 import {
   clearCustomGLBCharacter,
-  importGLBCharacterFile,
+  GLOBAL_GLB_KEY,
+  hydratePersistedCustomGLBs,
+  importGLBCharacterBuffer,
   loadGLBCharacterFromUrl,
 } from './three/characterPipeline';
+import { deletePersistedGLB, savePersistedGLB } from './utils/glbStorage';
 import { KuresEngine } from './three/combatEngine';
 import {
   ArenaId,
@@ -72,6 +75,7 @@ export default function App() {
   const [snapshot, setSnapshot] = useState<CombatSnapshot | null>(null);
   const [callouts, setCallouts] = useState<CombatCallout[]>([]);
   const [matchRunId, setMatchRunId] = useState<number>(0);
+  const [glbVersion, setGlbVersion] = useState<number>(0);
 
   // Keep refs to current state for engine callbacks without tearing down WebGL
   const gameModeRef = useRef(gameMode);
@@ -79,6 +83,9 @@ export default function App() {
 
   const saveRef = useRef(save);
   saveRef.current = save;
+
+  const p2FighterIdRef = useRef(p2FighterId);
+  p2FighterIdRef.current = p2FighterId;
 
   const tournamentRef = useRef(tournament);
   tournamentRef.current = tournament;
@@ -232,6 +239,24 @@ export default function App() {
       engineRef.current = null;
     };
   }, [handleMatchEnd]);
+
+  // Restore any user-uploaded .glb characters saved in IndexedDB across refreshes
+  useEffect(() => {
+    let cancelled = false;
+    hydratePersistedCustomGLBs()
+      .then((restoredCount) => {
+        if (cancelled || restoredCount === 0) return;
+        setGlbVersion((v) => v + 1);
+        const engine = engineRef.current;
+        if (!engine || screenRef.current === 'combat') return;
+        const s = saveRef.current;
+        engine.setShowcaseFighters(s.selectedFighterId, p2FighterIdRef.current, s.equippedOutfitId);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Keep 3D camera mode synced with active UI screen
   useEffect(() => {
@@ -423,6 +448,7 @@ export default function App() {
           p1FighterId={save.selectedFighterId}
           p2FighterId={p2FighterId}
           unlockedFighterIds={save.unlockedFighterIds}
+          glbVersion={glbVersion}
           onToggleSound={handleToggleSound}
           onBack={() => setScreen(fighterBackScreen)}
           onPreviewFighter={(id) => {
@@ -431,16 +457,41 @@ export default function App() {
           onInspectorChange={(view, anim, wire) => {
             engineRef.current?.setInspectorState(view, anim, wire);
           }}
-          onImportGLB={async (fighterId, file) => {
-            await importGLBCharacterFile(fighterId, file);
+          onImportGLB={async (fighterId, applyAll, file) => {
+            const slotKey = applyAll ? GLOBAL_GLB_KEY : fighterId;
+            const buffer = await file.arrayBuffer();
+            const template = await importGLBCharacterBuffer(slotKey, buffer.slice(0), file.name);
+            await savePersistedGLB({
+              slotKey,
+              name: template.name,
+              sourceType: 'file',
+              buffer,
+              updatedAt: Date.now(),
+            });
+            setGlbVersion((v) => v + 1);
             engineRef.current?.setShowcaseFighters(fighterId, p2FighterId, save.equippedOutfitId);
           }}
-          onImportGLBUrl={async (fighterId, url) => {
-            await loadGLBCharacterFromUrl(fighterId, url);
+          onImportGLBUrl={async (fighterId, applyAll, url) => {
+            const slotKey = applyAll ? GLOBAL_GLB_KEY : fighterId;
+            const template = await loadGLBCharacterFromUrl(slotKey, url);
+            await savePersistedGLB({
+              slotKey,
+              name: template.name,
+              sourceType: 'url',
+              url,
+              updatedAt: Date.now(),
+            });
+            setGlbVersion((v) => v + 1);
             engineRef.current?.setShowcaseFighters(fighterId, p2FighterId, save.equippedOutfitId);
           }}
-          onResetGLB={(fighterId) => {
+          onResetGLB={(fighterId, clearGlobal) => {
             clearCustomGLBCharacter(fighterId);
+            void deletePersistedGLB(fighterId);
+            if (clearGlobal) {
+              clearCustomGLBCharacter(GLOBAL_GLB_KEY);
+              void deletePersistedGLB(GLOBAL_GLB_KEY);
+            }
+            setGlbVersion((v) => v + 1);
             engineRef.current?.setShowcaseFighters(fighterId, p2FighterId, save.equippedOutfitId);
           }}
           onExportGLB={() => {

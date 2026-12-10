@@ -4,6 +4,7 @@ import {
   exportWrestlerAsGLB,
   getCustomGLBCharacter,
   getMergedKurashClips,
+  GLOBAL_GLB_KEY,
   instantiateCustomGLB,
 } from './characterPipeline';
 import { buildAnatomicalSkinnedWrestler, SkinnedWrestlerBundle } from './humanoidSkeleton';
@@ -76,10 +77,11 @@ export function createWrestlerRig(
   shadowMesh.position.y = 0.02;
   root.add(shadowMesh);
 
-  // Check if user imported a custom Mixamo/Blender .glb for this fighter or slot
+  // Check if user imported a custom Mixamo/Blender .glb for this fighter, slot, or globally
   const customTemplate =
     getCustomGLBCharacter(fighter.id) ??
-    (slot ? getCustomGLBCharacter(`slot_${slot}`) : null);
+    (slot ? getCustomGLBCharacter(`slot_${slot}`) : null) ??
+    getCustomGLBCharacter(GLOBAL_GLB_KEY);
 
   let modelGroup: THREE.Group;
   let clips: Record<KurashClipName, THREE.AnimationClip>;
@@ -89,7 +91,12 @@ export function createWrestlerRig(
 
   if (customTemplate) {
     isCustomGLB = true;
-    customHandle = instantiateCustomGLB(customTemplate);
+    customHandle = instantiateCustomGLB(customTemplate, {
+      chapanColor: outfit?.chapanColor ?? fighter.chapanColor,
+      trimColor: outfit?.trimColor ?? fighter.trimColor,
+      beltColor: outfit?.beltColor ?? fighter.beltColor,
+      anisotropy,
+    });
     modelGroup = customHandle.group;
     modelGroup.scale.multiplyScalar(fighter.scale);
     clips = customHandle.clips;
@@ -179,6 +186,7 @@ export function createWrestlerRig(
     },
     setColors: (newChapan, newTrim, newBelt, aniso) => {
       skinnedBundle?.setColors(newChapan, newTrim, newBelt, aniso);
+      customHandle?.setColors(newChapan, newTrim, newBelt, aniso);
     },
     setHitFlash: (amount) => {
       if (skinnedBundle) skinnedBundle.setHitFlash(amount);

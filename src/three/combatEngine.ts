@@ -490,7 +490,10 @@ export class KuresEngine {
     const rig = createWrestlerRig(config, outfit, this.anisotropy, slot);
 
     if (slot === 2 && this.p1 && this.p1.config.id === config.id) {
-      rig.setColors('#15803d', '#eab349', '#c81e1e', this.anisotropy);
+      const p1Chapan = this.p1.config.chapanColor;
+      const altChapan = p1Chapan.toLowerCase() === '#15803d' ? '#dc2626' : '#15803d';
+      const altBelt = altChapan === '#dc2626' ? '#1d4ed8' : '#c81e1e';
+      rig.setColors(altChapan, '#eab349', altBelt, this.anisotropy);
     }
 
     this.scene.add(rig.root);

@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Box, Check, Coins, Download, Eye, Gem, Link2, Lock, RotateCcw, Upload } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { FIGHTERS, getFighterById } from '../data/gameData';
-import { getCustomGLBCharacter } from '../three/characterPipeline';
+import { getCustomGLBCharacter, GLOBAL_GLB_KEY } from '../three/characterPipeline';
 import { CombatActionType, GameMode, InspectorViewMode } from '../types/game';
 import { FighterPortrait } from './FighterPortrait';
 import { TopBar } from './TopBar';
@@ -15,13 +15,14 @@ interface FighterSelectScreenProps {
   p1FighterId: string;
   p2FighterId: string;
   unlockedFighterIds: string[];
+  glbVersion?: number;
   onToggleSound: () => void;
   onBack: () => void;
   onPreviewFighter: (id: string) => void;
   onInspectorChange: (view: InspectorViewMode, anim: CombatActionType | 'hero', wireframe: boolean) => void;
-  onImportGLB: (fighterId: string, file: File) => Promise<void>;
-  onImportGLBUrl: (fighterId: string, url: string) => Promise<void>;
-  onResetGLB: (fighterId: string) => void;
+  onImportGLB: (fighterId: string, applyAll: boolean, file: File) => Promise<void>;
+  onImportGLBUrl: (fighterId: string, applyAll: boolean, url: string) => Promise<void>;
+  onResetGLB: (fighterId: string, clearGlobal: boolean) => void;
   onExportGLB: () => void;
   onSelectFighter: (slot: 1 | 2, id: string) => void;
   onUnlockFighter: (id: string) => void;
@@ -62,6 +63,7 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
   p1FighterId,
   p2FighterId,
   unlockedFighterIds,
+  glbVersion = 0,
   onToggleSound,
   onBack,
   onPreviewFighter,
@@ -74,12 +76,14 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
   onUnlockFighter,
   onContinue,
 }) => {
+  void glbVersion;
   const [editingSlot, setEditingSlot] = useState<1 | 2>(1);
   const [previewId, setPreviewId] = useState<string>(p1FighterId);
   const [studioOpen, setStudioOpen] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<InspectorViewMode>('free');
   const [animMode, setAnimMode] = useState<CombatActionType | 'hero'>('hero');
   const [wireframe, setWireframe] = useState<boolean>(false);
+  const [applyAllGlb, setApplyAllGlb] = useState<boolean>(true);
   const [glbBusy, setGlbBusy] = useState<boolean>(false);
   const [glbError, setGlbError] = useState<string | null>(null);
   const [urlOpen, setUrlOpen] = useState<boolean>(false);
@@ -89,7 +93,9 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
 
   const activeFighter = getFighterById(previewId);
   const isUnlocked = unlockedFighterIds.includes(activeFighter.id);
-  const customGlb = getCustomGLBCharacter(activeFighter.id);
+  const fighterGlb = getCustomGLBCharacter(activeFighter.id);
+  const globalGlb = getCustomGLBCharacter(GLOBAL_GLB_KEY);
+  const customGlb = fighterGlb ?? globalGlb;
 
   const applyInspector = (
     nextView: InspectorViewMode,
@@ -109,7 +115,7 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
     setGlbBusy(true);
     setGlbError(null);
     try {
-      await onImportGLB(activeFighter.id, file);
+      await onImportGLB(activeFighter.id, applyAllGlb, file);
       setGlbTick((n) => n + 1);
     } catch {
       setGlbError('GLB/GLTF faylini yuklashda xato');
@@ -125,7 +131,7 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
     setGlbBusy(true);
     setGlbError(null);
     try {
-      await onImportGLBUrl(activeFighter.id, trimmed);
+      await onImportGLBUrl(activeFighter.id, applyAllGlb, trimmed);
       setGlbTick((n) => n + 1);
       setUrlOpen(false);
     } catch {
@@ -265,6 +271,36 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
 
                 {/* GLB / GLTF Pipeline Controls */}
                 <div className="pt-2 border-t border-white/10 flex flex-col gap-1.5">
+                  <div className="grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        setApplyAllGlb(true);
+                      }}
+                      className={`px-2 py-1 rounded text-[10px] font-bold truncate cursor-pointer ${
+                        applyAllGlb
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      Barcha 9 polvonga
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        setApplyAllGlb(false);
+                      }}
+                      className={`px-2 py-1 rounded text-[10px] font-bold truncate cursor-pointer ${
+                        !applyAllGlb
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      Faqat {activeFighter.name}
+                    </button>
+                  </div>
                   <div className="flex items-center gap-1.5">
                     <input
                       ref={fileInputRef}
@@ -317,7 +353,7 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
                         type="button"
                         onClick={() => {
                           soundEngine.playUiClick();
-                          onResetGLB(activeFighter.id);
+                          onResetGLB(activeFighter.id, !fighterGlb && Boolean(globalGlb));
                           setGlbTick((n) => n + 1);
                         }}
                         title="Standart modelga qaytish"
@@ -352,7 +388,7 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
                   )}
                   {customGlb && customGlb.rigStatus !== 'unrigged' && (
                     <div className="text-[10px] text-emerald-300 truncate">
-                      GLB faol: {customGlb.name} • {customGlb.mappedBoneCount}/22 suyak • {customGlb.animationCount} klip
+                      GLB faol ({fighterGlb ? activeFighter.name : 'barcha polvonlar'}): {customGlb.name} • {customGlb.mappedBoneCount}/22 suyak • {customGlb.animationCount} klip
                     </div>
                   )}
                   {glbError && <div className="text-[10px] text-rose-300">{glbError}</div>}

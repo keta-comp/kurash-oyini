@@ -3,7 +3,10 @@ import { GLTFLoader, GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { loadAllPersistedGLBs } from '../utils/glbStorage';
 import { createKurashAnimationClips, KurashClipName } from './kurashAnimations';
+
+export const GLOBAL_GLB_KEY = '__global__';
 
 export interface CustomGLBTemplate {
   name: string;
@@ -185,26 +188,23 @@ function mapAnimationsToKurashClips(
   hasHumanoidRig: boolean,
 ): Record<KurashClipName, THREE.AnimationClip> {
   const clips: Record<KurashClipName, THREE.AnimationClip> = { ...baseClips };
+  const useEmbeddedSlots = !hasHumanoidRig || animations.length >= 3;
   for (const [slot, keywords] of CLIP_KEYWORD_MAP) {
     const ext = externalAnimationRegistry.get(slot);
     if (ext) clips[slot] = ext;
-    const found = animations.find((c) => {
-      const lower = c.name.toLowerCase();
-      return keywords.some((k) => lower.includes(k));
-    });
-    if (found) clips[slot] = found;
+    if (useEmbeddedSlots) {
+      const found = animations.find((c) => {
+        const lower = c.name.toLowerCase();
+        return keywords.some((k) => lower.includes(k));
+      });
+      if (found) clips[slot] = found;
+    }
   }
 
-  // Mixamo single-clip exports often name their clip "mixamo.com" or "Take 001"
+  // Only fall back to a generic single embedded clip when rig is NOT humanoid
   if (animations.length === 1 && !hasHumanoidRig) {
     clips.idle = animations[0];
     clips.hero = animations[0];
-  } else if (animations.length === 1) {
-    const onlyName = animations[0].name.toLowerCase();
-    if (onlyName.includes('mixamo') || onlyName.includes('take 001') || onlyName === 'animation') {
-      clips.idle = animations[0];
-      clips.hero = animations[0];
-    }
   }
 
   return clips;
@@ -373,20 +373,38 @@ function normalizeImportedGLTF(gltf: GLTF, name: string): CustomGLBTemplate {
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh) {
       mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      // Disable self-shadowing on custom GLBs to avoid shadow-acne stippling on belt tails, cuffs, and cheeks
+      mesh.receiveShadow = false;
       mesh.frustumCulled = false;
 
+      const matLabelBase = (mesh.name || '').toLowerCase();
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of mats) {
         if (!m) continue;
-        m.side = THREE.DoubleSide;
+        const matLabel = `${(m.name || '').toLowerCase()} ${matLabelBase}`;
+        const isHairOrLash = /hair|lash|brow|beard|fur|eyelash|eyebrow|soch|soqol/i.test(matLabel);
         if (typeof m.opacity === 'number' && m.opacity <= 0.05) {
           m.opacity = 1;
           m.transparent = false;
         }
-        if (typeof m.alphaTest === 'number' && m.alphaTest > 0.95) {
+        // Solid body/cloth/belt materials exported with GLTF BLEND or MASK cause Z-fighting speckles
+        if (!isHairOrLash && !('alphaMap' in m && m.alphaMap)) {
+          if (typeof m.opacity !== 'number' || m.opacity >= 0.92) {
+            m.transparent = false;
+            m.depthWrite = true;
+            if (typeof m.alphaTest === 'number' && m.alphaTest > 0) {
+              m.alphaTest = 0;
+            }
+          }
+        } else if (typeof m.alphaTest === 'number' && m.alphaTest > 0.95) {
           m.alphaTest = 0.5;
         }
+        if (/belt|sash|ribbon|kamar|belbog/i.test(matLabel)) {
+          m.polygonOffset = true;
+          m.polygonOffsetFactor = -2;
+          m.polygonOffsetUnits = -2;
+        }
+        m.depthTest = true;
         m.needsUpdate = true;
       }
     }
@@ -487,17 +505,28 @@ function normalizeImportedGLTF(gltf: GLTF, name: string): CustomGLBTemplate {
 }
 
 /**
- * Loads a rigged Mixamo / Blender .glb or .gltf file chosen by the user.
+ * Loads a rigged Mixamo / Blender .glb or .gltf from an ArrayBuffer into customCharacterRegistry.
  */
-export async function importGLBCharacterFile(slotKey: string, file: File): Promise<CustomGLBTemplate> {
-  const buffer = await file.arrayBuffer();
+export async function importGLBCharacterBuffer(
+  slotKey: string,
+  buffer: ArrayBuffer,
+  name: string,
+): Promise<CustomGLBTemplate> {
   const loader = getLoader();
   const gltf = await new Promise<GLTF>((resolve, reject) => {
     loader.parse(buffer, '', resolve, reject);
   });
-  const template = normalizeImportedGLTF(gltf, file.name.replace(/\.(glb|gltf)$/i, ''));
+  const template = normalizeImportedGLTF(gltf, name.replace(/\.(glb|gltf)$/i, ''));
   customCharacterRegistry.set(slotKey, template);
   return template;
+}
+
+/**
+ * Loads a rigged Mixamo / Blender .glb or .gltf file chosen by the user.
+ */
+export async function importGLBCharacterFile(slotKey: string, file: File): Promise<CustomGLBTemplate> {
+  const buffer = await file.arrayBuffer();
+  return importGLBCharacterBuffer(slotKey, buffer, file.name);
 }
 
 /**
@@ -514,6 +543,28 @@ export async function loadGLBCharacterFromUrl(slotKey: string, url: string): Pro
   return template;
 }
 
+/**
+ * Restores all user-uploaded or URL-imported GLB characters saved in IndexedDB across refreshes.
+ */
+export async function hydratePersistedCustomGLBs(): Promise<number> {
+  const records = await loadAllPersistedGLBs();
+  let restored = 0;
+  for (const rec of records) {
+    try {
+      if (rec.sourceType === 'file' && rec.buffer) {
+        await importGLBCharacterBuffer(rec.slotKey, rec.buffer.slice(0), rec.name);
+        restored++;
+      } else if (rec.sourceType === 'url' && rec.url) {
+        await loadGLBCharacterFromUrl(rec.slotKey, rec.url);
+        restored++;
+      }
+    } catch {
+      // Skip corrupted or unreachable saved entry without blocking startup
+    }
+  }
+  return restored;
+}
+
 export function getCustomGLBCharacter(slotKey: string): CustomGLBTemplate | null {
   return customCharacterRegistry.get(slotKey) ?? null;
 }
@@ -522,18 +573,30 @@ export function clearCustomGLBCharacter(slotKey: string): void {
   customCharacterRegistry.delete(slotKey);
 }
 
+const CANONICAL_LIMB_DIRECTIONS: Record<string, { child: string; dir: THREE.Vector3 }> = {
+  mixamorigLeftArm: { child: 'mixamorigLeftForeArm', dir: new THREE.Vector3(1, 0, 0) },
+  mixamorigLeftForeArm: { child: 'mixamorigLeftHand', dir: new THREE.Vector3(1, 0, 0) },
+  mixamorigRightArm: { child: 'mixamorigRightForeArm', dir: new THREE.Vector3(-1, 0, 0) },
+  mixamorigRightForeArm: { child: 'mixamorigRightHand', dir: new THREE.Vector3(-1, 0, 0) },
+  mixamorigLeftUpLeg: { child: 'mixamorigLeftLeg', dir: new THREE.Vector3(0, -1, 0) },
+  mixamorigLeftLeg: { child: 'mixamorigLeftFoot', dir: new THREE.Vector3(0, -1, 0) },
+  mixamorigRightUpLeg: { child: 'mixamorigRightLeg', dir: new THREE.Vector3(0, -1, 0) },
+  mixamorigRightLeg: { child: 'mixamorigRightFoot', dir: new THREE.Vector3(0, -1, 0) },
+};
+
 /**
- * Retargets our canonical mixamorig clips (which assume identity bone rest quaternions
- * and hips rest y=0.96m) onto any imported GLB skeleton, preserving its Armature scale
- * (e.g. Blender 0.01) and local bone rest orientations (e.g. Mixamo FBX bone roll).
+ * Retargets our canonical mixamorig clips (which assume T-pose bone directions
+ * and hips rest y=0.96m) onto any imported GLB skeleton, adapting A-pose/arms-down
+ * limbs, Armature scale (e.g. Blender 0.01), and bone rest orientations cleanly.
  */
 function retargetClipToSkeleton(
   clip: THREE.AnimationClip,
   boneMap: Map<string, THREE.Bone>,
-  restWorldQuats: Map<string, THREE.Quaternion>,
-  restParentWorldQuatInvs: Map<string, THREE.Quaternion>,
+  tPoseWorldQuats: Map<string, THREE.Quaternion>,
+  tPoseParentWorldQuatInvs: Map<string, THREE.Quaternion>,
   restHipsPos: THREE.Vector3 | null,
   hipsParentDirInv: THREE.Matrix3 | null,
+  legScaleRatio: number,
 ): THREE.AnimationClip {
   const qAnim = new THREE.Quaternion();
   const qOut = new THREE.Quaternion();
@@ -554,7 +617,11 @@ function retargetClipToSkeleton(
       const values = new Float32Array(track.values.length);
       for (let i = 0; i < track.values.length; i += 3) {
         // Canonical skeleton rest hips is (0, 0.96, 0)
-        vDelta.set(track.values[i], track.values[i + 1] - 0.96, track.values[i + 2]);
+        vDelta.set(
+          track.values[i] * legScaleRatio,
+          (track.values[i + 1] - 0.96) * legScaleRatio,
+          track.values[i + 2] * legScaleRatio,
+        );
         vDelta.applyMatrix3(hipsParentDirInv);
         vOut.copy(restHipsPos).add(vDelta);
         values[i] = vOut.x;
@@ -563,14 +630,14 @@ function retargetClipToSkeleton(
       }
       newTracks.push(new THREE.VectorKeyframeTrack(track.name, track.times, values));
     } else if (prop === '.quaternion') {
-      const restWorldQ = restWorldQuats.get(boneName);
-      const parentWorldInv = restParentWorldQuatInvs.get(boneName);
+      const restWorldQ = tPoseWorldQuats.get(boneName);
+      const parentWorldInv = tPoseParentWorldQuatInvs.get(boneName);
       if (!restWorldQ || !parentWorldInv) continue;
 
       const values = new Float32Array(track.values.length);
       for (let i = 0; i < track.values.length; i += 4) {
         qAnim.set(track.values[i], track.values[i + 1], track.values[i + 2], track.values[i + 3]);
-        // q_tgt = W_tgt(parent)^(-1) * q_anim * W_tgt(bone)
+        // q_tgt = W_T(parent)^(-1) * q_anim * W_T(bone)
         qOut.copy(parentWorldInv).multiply(qAnim).multiply(restWorldQ);
         values[i] = qOut.x;
         values[i + 1] = qOut.y;
@@ -584,15 +651,187 @@ function retargetClipToSkeleton(
   return new THREE.AnimationClip(clip.name, clip.duration, newTracks);
 }
 
+export interface CustomGLBColorOptions {
+  chapanColor: string;
+  trimColor?: string;
+  beltColor: string;
+  anisotropy?: number;
+}
+
+const recoloredTextureCache = new Map<string, THREE.CanvasTexture>();
+const _tmpChapanColor = new THREE.Color();
+const _tmpBeltColor = new THREE.Color();
+const _tmpRgb = { r: 0, g: 0, b: 0 };
+
+function smoothStep(edge0: number, edge1: number, x: number): number {
+  const t = THREE.MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function getRecoloredTexture(
+  origMap: THREE.Texture,
+  chapanColor: string,
+  beltColor: string,
+  anisotropy = 4,
+): THREE.Texture {
+  if (typeof document === 'undefined') return origMap;
+  const img = origMap.image as (HTMLImageElement | HTMLCanvasElement | ImageBitmap | undefined);
+  if (!img) return origMap;
+
+  const chapanNorm = chapanColor.trim().toLowerCase();
+  const beltNorm = beltColor.trim().toLowerCase();
+  const cacheKey = `${origMap.uuid}|${chapanNorm}|${beltNorm}`;
+  const cached = recoloredTextureCache.get(cacheKey);
+  if (cached) {
+    if (anisotropy > cached.anisotropy) {
+      cached.anisotropy = anisotropy;
+    }
+    return cached;
+  }
+
+  const rawW =
+    (img as HTMLImageElement).naturalWidth ||
+    (img as { width?: number }).width ||
+    0;
+  const rawH =
+    (img as HTMLImageElement).naturalHeight ||
+    (img as { height?: number }).height ||
+    0;
+  if (rawW <= 0 || rawH <= 0) return origMap;
+
+  const maxDim = 1024;
+  const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
+  const w = Math.max(1, Math.round(rawW * scale));
+  const h = Math.max(1, Math.round(rawH * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return origMap;
+
+  ctx.drawImage(img as CanvasImageSource, 0, 0, w, h);
+  let imgData: ImageData;
+  try {
+    imgData = ctx.getImageData(0, 0, w, h);
+  } catch {
+    return origMap;
+  }
+
+  _tmpChapanColor.set(chapanColor);
+  _tmpChapanColor.getRGB(_tmpRgb, THREE.SRGBColorSpace);
+  const cR = _tmpRgb.r;
+  const cG = _tmpRgb.g;
+  const cB = _tmpRgb.b;
+
+  _tmpBeltColor.set(beltColor);
+  _tmpBeltColor.getRGB(_tmpRgb, THREE.SRGBColorSpace);
+  const bR = _tmpRgb.r;
+  const bG = _tmpRgb.g;
+  const bB = _tmpRgb.b;
+
+  const data = imgData.data;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 8) continue;
+    const r = data[i] / 255;
+    const g = data[i + 1] / 255;
+    const b = data[i + 2] / 255;
+
+    const max = Math.max(r, g, b);
+    if (max < 0.08) continue;
+    const min = Math.min(r, g, b);
+    const d = max - min;
+    const sat = d / max;
+    if (sat < 0.25) continue;
+
+    let hue = 0;
+    if (max === r) {
+      hue = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+    } else if (max === g) {
+      hue = ((b - r) / d + 2) * 60;
+    } else {
+      hue = ((r - g) / d + 4) * 60;
+    }
+
+    // Detect royal-blue Kurash jacket fabric while sparing dark charcoal do'ppi & hair
+    const chromaB = b - Math.max(r, g);
+    if (hue >= 190 && hue <= 262 && chromaB > 0.055 && max > 0.18) {
+      const hWeight = smoothStep(190, 204, hue) * (1 - smoothStep(248, 262, hue));
+      const wBlue =
+        hWeight *
+        smoothStep(0.055, 0.16, chromaB) *
+        smoothStep(0.28, 0.45, sat) *
+        smoothStep(0.17, 0.28, max);
+      if (wBlue > 0.01) {
+        const vNorm = THREE.MathUtils.clamp(max / 0.78, 0.24, 1.26);
+        const whiteness = THREE.MathUtils.clamp((min / max) * 0.38, 0, 0.32);
+        const nr = Math.min(1, cR * vNorm + whiteness * (1 - cR));
+        const ng = Math.min(1, cG * vNorm + whiteness * (1 - cG));
+        const nb = Math.min(1, cB * vNorm + whiteness * (1 - cB));
+        data[i] = Math.round((r * (1 - wBlue) + nr * wBlue) * 255);
+        data[i + 1] = Math.round((g * (1 - wBlue) + ng * wBlue) * 255);
+        data[i + 2] = Math.round((b * (1 - wBlue) + nb * wBlue) * 255);
+        continue;
+      }
+    }
+
+    // Detect vivid crimson/scarlet belt while sparing warm peach skin & lips
+    const chromaR = r - Math.max(g, b);
+    if ((hue <= 16 || hue >= 336) && r > g * 1.88 && r > b * 1.88 && chromaR > 0.14) {
+      const hueDist = hue <= 16 ? hue : 360 - hue;
+      const wRed =
+        (1 - smoothStep(10, 17, hueDist)) *
+        smoothStep(0.14, 0.25, chromaR) *
+        smoothStep(0.50, 0.66, sat);
+      if (wRed > 0.01) {
+        const vNorm = THREE.MathUtils.clamp(max / 0.76, 0.26, 1.24);
+        const whiteness = THREE.MathUtils.clamp((min / max) * 0.3, 0, 0.25);
+        const nr = Math.min(1, bR * vNorm + whiteness * (1 - bR));
+        const ng = Math.min(1, bG * vNorm + whiteness * (1 - bG));
+        const nb = Math.min(1, bB * vNorm + whiteness * (1 - bB));
+        data[i] = Math.round((r * (1 - wRed) + nr * wRed) * 255);
+        data[i + 1] = Math.round((g * (1 - wRed) + ng * wRed) * 255);
+        data[i + 2] = Math.round((b * (1 - wRed) + nb * wRed) * 255);
+      }
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+  const recolored = new THREE.CanvasTexture(canvas);
+  recolored.colorSpace = THREE.SRGBColorSpace;
+  recolored.flipY = origMap.flipY;
+  recolored.wrapS = origMap.wrapS;
+  recolored.wrapT = origMap.wrapT;
+  recolored.minFilter = origMap.minFilter;
+  recolored.magFilter = origMap.magFilter;
+  recolored.anisotropy = Math.max(anisotropy, origMap.anisotropy || 1);
+  recolored.needsUpdate = true;
+
+  // Guard cache size to keep memory bounded
+  if (recoloredTextureCache.size > 48) {
+    const oldestKey = recoloredTextureCache.keys().next().value;
+    if (oldestKey) recoloredTextureCache.delete(oldestKey);
+  }
+  recoloredTextureCache.set(cacheKey, recolored);
+  return recolored;
+}
+
 /**
  * Clones a loaded GLB/GLTF template using SkeletonUtils (preserving bone skin bindings)
- * and retargets Kurash clips cleanly to the imported skeleton's scale and rest pose.
+ * and retargets Kurash clips cleanly to the imported skeleton's T-pose, scale, and rest pose.
  */
 export function instantiateCustomGLB(
   template: CustomGLBTemplate,
+  colorOptions?: CustomGLBColorOptions,
 ): {
   group: THREE.Group;
   clips: Record<KurashClipName, THREE.AnimationClip>;
+  setColors: (
+    chapanColor: string,
+    trimColor: string,
+    beltColor: string,
+    anisotropy: number,
+  ) => void;
   setWireframe: (enabled: boolean) => void;
   setHitFlash: (amount: number) => void;
   dispose: () => void;
@@ -602,19 +841,48 @@ export function instantiateCustomGLB(
 
   const boneMap = new Map<string, THREE.Bone>();
   const restWorldQuats = new Map<string, THREE.Quaternion>();
-  const restParentWorldQuatInvs = new Map<string, THREE.Quaternion>();
-  const mats: THREE.MeshStandardMaterial[] = [];
+  interface ClonedMaterialEntry {
+    mat: THREE.MeshStandardMaterial;
+    label: string;
+    baseMap: THREE.Texture | null;
+    baseColor: THREE.Color;
+  }
+  const mats: ClonedMaterialEntry[] = [];
 
   cloned.traverse((obj) => {
     const m = obj as THREE.Mesh;
     if (m.isMesh) {
       m.frustumCulled = false;
-      const arr = Array.isArray(m.material) ? m.material : [m.material];
-      arr.forEach((mat) => {
-        if (mat && (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
-          mats.push(mat as THREE.MeshStandardMaterial);
+      const meshLabel = (m.name || '').toLowerCase();
+      if (Array.isArray(m.material)) {
+        const clonedArr = m.material.map((orig) => {
+          if (!orig) return orig;
+          const copy = orig.clone();
+          if ((copy as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+            const std = copy as THREE.MeshStandardMaterial;
+            mats.push({
+              mat: std,
+              label: `${(std.name || '').toLowerCase()} ${meshLabel}`,
+              baseMap: std.map ?? null,
+              baseColor: std.color.clone(),
+            });
+          }
+          return copy;
+        });
+        m.material = clonedArr;
+      } else if (m.material) {
+        const copy = m.material.clone();
+        m.material = copy;
+        if ((copy as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+          const std = copy as THREE.MeshStandardMaterial;
+          mats.push({
+            mat: std,
+            label: `${(std.name || '').toLowerCase()} ${meshLabel}`,
+            baseMap: std.map ?? null,
+            baseColor: std.color.clone(),
+          });
         }
-      });
+      }
     }
     if ((obj as THREE.Bone).isBone && obj.name) {
       const b = obj as THREE.Bone;
@@ -623,22 +891,138 @@ export function instantiateCustomGLB(
         const wq = new THREE.Quaternion();
         b.getWorldQuaternion(wq);
         restWorldQuats.set(b.name, wq);
-
-        const pq = new THREE.Quaternion();
-        if (b.parent) b.parent.getWorldQuaternion(pq);
-        restParentWorldQuatInvs.set(b.name, pq.invert());
       }
     }
+  });
+
+  const applyColors = (
+    chapanColor: string,
+    _trimColor: string,
+    beltColor: string,
+    anisotropy = 4,
+  ) => {
+    for (const entry of mats) {
+      const { mat, label, baseMap, baseColor } = entry;
+      if (baseMap) {
+        const nextMap = getRecoloredTexture(baseMap, chapanColor, beltColor, anisotropy);
+        if (mat.map !== nextMap) {
+          mat.map = nextMap;
+          mat.needsUpdate = true;
+        }
+      } else {
+        if (/belt|sash|obi|belbog|kamar/i.test(label)) {
+          mat.color.set(beltColor);
+        } else if (/jacket|coat|chapan|kimono|gi|top|shirt/i.test(label)) {
+          mat.color.set(chapanColor);
+        } else {
+          const br = baseColor.r;
+          const bg = baseColor.g;
+          const bb = baseColor.b;
+          if (bb - Math.max(br, bg) > 0.14) {
+            mat.color.set(chapanColor);
+          } else if (br > bg * 1.85 && br > bb * 1.85 && br > 0.25) {
+            mat.color.set(beltColor);
+          } else {
+            mat.color.copy(baseColor);
+          }
+        }
+      }
+    }
+  };
+
+  if (colorOptions) {
+    applyColors(
+      colorOptions.chapanColor,
+      colorOptions.trimColor ?? '#eab349',
+      colorOptions.beltColor,
+      colorOptions.anisotropy ?? 4,
+    );
+  }
+
+  // Compute virtual T-pose world orientations so A-pose / arms-down rigs animate cleanly forward
+  const tPoseWorldQuats = new Map<string, THREE.Quaternion>();
+  const tPoseParentWorldQuatInvs = new Map<string, THREE.Quaternion>();
+  const boneFixQuats = new Map<string, THREE.Quaternion>();
+  const pA = new THREE.Vector3();
+  const pB = new THREE.Vector3();
+  const dirActual = new THREE.Vector3();
+  const fixQ = new THREE.Quaternion();
+
+  boneMap.forEach((bone, name) => {
+    const wq = (restWorldQuats.get(name) ?? new THREE.Quaternion()).clone();
+    const spec = CANONICAL_LIMB_DIRECTIONS[name];
+    if (spec) {
+      const child = boneMap.get(spec.child);
+      if (child) {
+        bone.getWorldPosition(pA);
+        child.getWorldPosition(pB);
+        dirActual.subVectors(pB, pA);
+        if (dirActual.lengthSq() > 0.0004) {
+          dirActual.normalize();
+          if (dirActual.dot(spec.dir) < -0.999) {
+            fixQ.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI);
+          } else {
+            fixQ.setFromUnitVectors(dirActual, spec.dir);
+          }
+          boneFixQuats.set(name, fixQ.clone());
+          wq.premultiply(fixQ);
+        }
+      }
+    }
+    tPoseWorldQuats.set(name, wq);
+  });
+
+  // Propagate parent limb T-pose fix onto terminal end-effectors (hands, feet, toes)
+  // so wrists stay straight along forearms instead of drooping -90 deg relative to A-pose/arms-down rest.
+  const inheritFixPairs: Array<[string, string[]]> = [
+    ['mixamorigLeftHand', ['mixamorigLeftForeArm', 'mixamorigLeftArm']],
+    ['mixamorigRightHand', ['mixamorigRightForeArm', 'mixamorigRightArm']],
+    ['mixamorigLeftFoot', ['mixamorigLeftLeg', 'mixamorigLeftUpLeg']],
+    ['mixamorigLeftToeBase', ['mixamorigLeftLeg', 'mixamorigLeftUpLeg']],
+    ['mixamorigRightFoot', ['mixamorigRightLeg', 'mixamorigRightUpLeg']],
+    ['mixamorigRightToeBase', ['mixamorigRightLeg', 'mixamorigRightUpLeg']],
+  ];
+  for (const [targetName, fallbackSources] of inheritFixPairs) {
+    const wq = tPoseWorldQuats.get(targetName);
+    if (!wq) continue;
+    for (const srcName of fallbackSources) {
+      const inheritedFix = boneFixQuats.get(srcName);
+      if (inheritedFix) {
+        wq.premultiply(inheritedFix);
+        break;
+      }
+    }
+  }
+
+  boneMap.forEach((bone, name) => {
+    const pq = new THREE.Quaternion();
+    if (bone.parent) {
+      const parentT = tPoseWorldQuats.get(bone.parent.name);
+      if (parentT) pq.copy(parentT);
+      else bone.parent.getWorldQuaternion(pq);
+    }
+    tPoseParentWorldQuatInvs.set(name, pq.invert());
   });
 
   const hipsBone = boneMap.get('mixamorigHips') ?? null;
   let restHipsPos: THREE.Vector3 | null = null;
   let hipsParentDirInv: THREE.Matrix3 | null = null;
+  let legScaleRatio = 1;
   if (hipsBone) {
     restHipsPos = hipsBone.position.clone();
     const pMat = hipsBone.parent ? hipsBone.parent.matrixWorld : cloned.matrixWorld;
     const invMat = new THREE.Matrix4().copy(pMat).invert();
     hipsParentDirInv = new THREE.Matrix3().setFromMatrix4(invMat);
+
+    const hipsW = hipsBone.getWorldPosition(new THREE.Vector3());
+    const footBone = boneMap.get('mixamorigLeftFoot') ?? boneMap.get('mixamorigRightFoot');
+    if (footBone) {
+      const footW = footBone.getWorldPosition(new THREE.Vector3());
+      const actualLeg = hipsW.y - footW.y;
+      if (actualLeg > 0.3 && actualLeg < 1.5) {
+        legScaleRatio = THREE.MathUtils.clamp(actualLeg / 0.86, 0.65, 1.35);
+      }
+    }
   }
 
   const hasHumanoidRig = boneMap.has('mixamorigHips') || template.mappedBoneCount >= 6;
@@ -655,10 +1039,11 @@ export function instantiateCustomGLB(
       clips[key] = retargetClipToSkeleton(
         srcClip,
         boneMap,
-        restWorldQuats,
-        restParentWorldQuatInvs,
+        tPoseWorldQuats,
+        tPoseParentWorldQuatInvs,
         restHipsPos,
         hipsParentDirInv,
+        legScaleRatio,
       );
     } else {
       // Static / unrigged model: keep empty clip so wrestler rests visibly at y=0
@@ -669,16 +1054,20 @@ export function instantiateCustomGLB(
   return {
     group: cloned,
     clips,
+    setColors: applyColors,
     setWireframe: (enabled) => {
-      for (const mat of mats) mat.wireframe = enabled;
+      for (const { mat } of mats) mat.wireframe = enabled;
     },
     setHitFlash: (amount) => {
       const c = Math.max(0, Math.min(1, amount));
-      for (const mat of mats) {
+      for (const { mat } of mats) {
         if (mat.emissive) mat.emissive.setRGB(c * 0.8, c * 0.25, c * 0.1);
       }
     },
     dispose: () => {
+      for (const { mat } of mats) {
+        mat.dispose();
+      }
       cloned.traverse((obj) => {
         const m = obj as THREE.Mesh;
         if (m.isMesh) {
