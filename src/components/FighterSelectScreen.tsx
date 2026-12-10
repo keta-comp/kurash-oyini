@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Box, Check, Coins, Download, Eye, Gem, Lock, RotateCcw, Upload } from 'lucide-react';
+import { Box, Check, Coins, Download, Eye, Gem, Link2, Lock, RotateCcw, Upload } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { FIGHTERS, getFighterById } from '../data/gameData';
 import { getCustomGLBCharacter } from '../three/characterPipeline';
@@ -20,6 +20,7 @@ interface FighterSelectScreenProps {
   onPreviewFighter: (id: string) => void;
   onInspectorChange: (view: InspectorViewMode, anim: CombatActionType | 'hero', wireframe: boolean) => void;
   onImportGLB: (fighterId: string, file: File) => Promise<void>;
+  onImportGLBUrl: (fighterId: string, url: string) => Promise<void>;
   onResetGLB: (fighterId: string) => void;
   onExportGLB: () => void;
   onSelectFighter: (slot: 1 | 2, id: string) => void;
@@ -66,6 +67,7 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
   onPreviewFighter,
   onInspectorChange,
   onImportGLB,
+  onImportGLBUrl,
   onResetGLB,
   onExportGLB,
   onSelectFighter,
@@ -80,6 +82,8 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
   const [wireframe, setWireframe] = useState<boolean>(false);
   const [glbBusy, setGlbBusy] = useState<boolean>(false);
   const [glbError, setGlbError] = useState<string | null>(null);
+  const [urlOpen, setUrlOpen] = useState<boolean>(false);
+  const [glbUrl, setGlbUrl] = useState<string>('');
   const [, setGlbTick] = useState(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -109,6 +113,23 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
       setGlbTick((n) => n + 1);
     } catch {
       setGlbError('GLB/GLTF faylini yuklashda xato');
+    } finally {
+      setGlbBusy(false);
+    }
+  };
+
+  const handleLoadUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = glbUrl.trim();
+    if (!trimmed) return;
+    setGlbBusy(true);
+    setGlbError(null);
+    try {
+      await onImportGLBUrl(activeFighter.id, trimmed);
+      setGlbTick((n) => n + 1);
+      setUrlOpen(false);
+    } catch {
+      setGlbError('GLB havolasini yuklashda xato (CORS yoki manzilni tekshiring)');
     } finally {
       setGlbBusy(false);
     }
@@ -268,6 +289,22 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
                       type="button"
                       onClick={() => {
                         soundEngine.playUiClick();
+                        setUrlOpen((v) => !v);
+                      }}
+                      title="GLB havola (URL) orqali yuklash"
+                      className={`px-2 py-1.5 rounded border text-[11px] font-semibold flex items-center gap-1 cursor-pointer ${
+                        urlOpen
+                          ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                          : 'bg-slate-800/90 hover:bg-slate-700 border-white/10 text-slate-100'
+                      }`}
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                      <span>URL</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick();
                         onExportGLB();
                       }}
                       className="px-2.5 py-1.5 rounded bg-slate-800/90 hover:bg-slate-700 border border-white/10 text-[11px] font-semibold text-slate-100 flex items-center gap-1.5 cursor-pointer"
@@ -290,9 +327,32 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
                       </button>
                     )}
                   </div>
-                  {customGlb && (
+                  {urlOpen && (
+                    <form onSubmit={handleLoadUrl} className="flex items-center gap-1.5">
+                      <input
+                        type="url"
+                        value={glbUrl}
+                        onChange={(e) => setGlbUrl(e.target.value)}
+                        placeholder="https://.../polvon.glb"
+                        className="flex-1 min-w-0 px-2 py-1 rounded bg-slate-950/90 border border-white/15 text-[11px] text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                      />
+                      <button
+                        type="submit"
+                        disabled={glbBusy || !glbUrl.trim()}
+                        className="px-2.5 py-1 rounded bg-amber-400 text-slate-950 text-[11px] font-bold disabled:opacity-50 cursor-pointer"
+                      >
+                        Ochish
+                      </button>
+                    </form>
+                  )}
+                  {customGlb && customGlb.rigStatus === 'unrigged' && (
+                    <div className="text-[10px] leading-tight text-amber-300 bg-amber-950/50 border border-amber-400/30 rounded px-2 py-1">
+                      Statik model (skeletsiz): {customGlb.name}. Jonlantirish uchun Mixamo.com da Auto-Rig qilib yuklang.
+                    </div>
+                  )}
+                  {customGlb && customGlb.rigStatus !== 'unrigged' && (
                     <div className="text-[10px] text-emerald-300 truncate">
-                      GLB faol: {customGlb.name}
+                      GLB faol: {customGlb.name} • {customGlb.mappedBoneCount}/22 suyak • {customGlb.animationCount} klip
                     </div>
                   )}
                   {glbError && <div className="text-[10px] text-rose-300">{glbError}</div>}

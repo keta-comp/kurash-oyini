@@ -11,7 +11,11 @@ import { TitleScreen } from './components/TitleScreen';
 import { TournamentScreen } from './components/TournamentScreen';
 import { VsScreen } from './components/VsScreen';
 import { ACHIEVEMENTS, FIGHTERS, getFighterById, OUTFITS } from './data/gameData';
-import { clearCustomGLBCharacter, importGLBCharacterFile } from './three/characterPipeline';
+import {
+  clearCustomGLBCharacter,
+  importGLBCharacterFile,
+  loadGLBCharacterFromUrl,
+} from './three/characterPipeline';
 import { KuresEngine } from './three/combatEngine';
 import {
   ArenaId,
@@ -429,6 +433,10 @@ export default function App() {
           }}
           onImportGLB={async (fighterId, file) => {
             await importGLBCharacterFile(fighterId, file);
+            engineRef.current?.setShowcaseFighters(fighterId, p2FighterId, save.equippedOutfitId);
+          }}
+          onImportGLBUrl={async (fighterId, url) => {
+            await loadGLBCharacterFromUrl(fighterId, url);
             engineRef.current?.setShowcaseFighters(fighterId, p2FighterId, save.equippedOutfitId);
           }}
           onResetGLB={(fighterId) => {

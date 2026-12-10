@@ -110,9 +110,10 @@ export function buildArenaEnvironment(
     armL: THREE.InstancedMesh;
     armR: THREE.InstancedMesh;
     head: THREE.InstancedMesh;
-    hair: THREE.InstancedMesh;
+    hairMeshes: THREE.InstancedMesh[];
     phase: number;
   }> = [];
+  const activeCrowdUpdates: Array<(time: number) => void> = [];
   const dummy = new THREE.Object3D();
 
   const addSkyDome = (topHex: string, midHex: string, horizonHex: string) => {
@@ -329,9 +330,189 @@ export function buildArenaEnvironment(
     group.add(yurtGroup);
   };
 
+  const createSpectatorFaceTexture = (): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    // Neutral bright base so per-instance skin colors tint accurately
+    ctx.fillStyle = '#f5f2ef';
+    ctx.fillRect(0, 0, 128, 128);
+    // Subtle cheek/jaw/forehead depth gradients around face center (u=0.5 -> x=64)
+    const jawShade = ctx.createLinearGradient(0, 88, 0, 128);
+    jawShade.addColorStop(0, 'rgba(0,0,0,0)');
+    jawShade.addColorStop(1, 'rgba(65,38,24,0.22)');
+    ctx.fillStyle = jawShade;
+    ctx.fillRect(0, 88, 128, 40);
+    // Side temple & cheek contour
+    const sideGrad = ctx.createLinearGradient(0, 0, 128, 0);
+    sideGrad.addColorStop(0, 'rgba(60,35,24,0.16)');
+    sideGrad.addColorStop(0.28, 'rgba(0,0,0,0)');
+    sideGrad.addColorStop(0.72, 'rgba(0,0,0,0)');
+    sideGrad.addColorStop(1, 'rgba(60,35,24,0.16)');
+    ctx.fillStyle = sideGrad;
+    ctx.fillRect(0, 0, 128, 128);
+    // Eyebrows
+    ctx.strokeStyle = 'rgba(28,20,16,0.82)';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(46, 52);
+    ctx.quadraticCurveTo(53, 49, 59, 52);
+    ctx.moveTo(69, 52);
+    ctx.quadraticCurveTo(75, 49, 82, 52);
+    ctx.stroke();
+    // Eyes (soft sclera + dark iris)
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.ellipse(53, 60, 4.2, 2.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(75, 60, 4.2, 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1f1612';
+    ctx.beginPath();
+    ctx.arc(53, 60, 2.1, 0, Math.PI * 2);
+    ctx.arc(75, 60, 2.1, 0, Math.PI * 2);
+    ctx.fill();
+    // Nose bridge highlight & tip shadow
+    ctx.fillStyle = 'rgba(90,52,36,0.18)';
+    ctx.beginPath();
+    ctx.ellipse(64, 73, 3.2, 2.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Natural mouth / subtle expression
+    ctx.strokeStyle = 'rgba(115,58,48,0.68)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(57, 86);
+    ctx.quadraticCurveTo(64, 89.5, 71, 86);
+    ctx.stroke();
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.min(4, anisotropy);
+    tex.needsUpdate = true;
+    texs.push(tex);
+    return tex;
+  };
+
+  const createModernClothingTexture = (): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#eef2f6';
+    ctx.fillRect(0, 0, 128, 128);
+    // Subtle woven fabric horizontal/vertical shading
+    ctx.fillStyle = 'rgba(15,23,42,0.06)';
+    for (let y = 0; y < 128; y += 6) ctx.fillRect(0, y, 128, 2);
+    // Collar & V-neck inner shirt (u=0.5 -> x=64)
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(52, 18);
+    ctx.lineTo(64, 48);
+    ctx.lineTo(76, 18);
+    ctx.closePath();
+    ctx.fill();
+    // Jacket lapels
+    ctx.strokeStyle = 'rgba(15,23,42,0.28)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(50, 18);
+    ctx.lineTo(64, 52);
+    ctx.lineTo(78, 18);
+    ctx.stroke();
+    // Front seam & pocket accent
+    ctx.fillStyle = 'rgba(15,23,42,0.18)';
+    ctx.fillRect(63, 52, 2, 70);
+    ctx.fillRect(42, 62, 12, 3);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.min(4, anisotropy);
+    tex.needsUpdate = true;
+    texs.push(tex);
+    return tex;
+  };
+
+  const createTraditionalClothingTexture = (): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#f2ede4';
+    ctx.fillRect(0, 0, 128, 128);
+    // Subtle bekasam vertical silk sheen stripes
+    for (let x = 0; x < 128; x += 8) {
+      ctx.fillStyle = (x / 8) % 2 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(20,16,12,0.08)';
+      ctx.fillRect(x, 0, 4, 128);
+    }
+    // Traditional white inner ko'ylak collar at V opening
+    ctx.fillStyle = '#faf8f5';
+    ctx.beginPath();
+    ctx.moveTo(53, 16);
+    ctx.lineTo(64, 50);
+    ctx.lineTo(75, 16);
+    ctx.closePath();
+    ctx.fill();
+    // Ornate golden Uzbek jiyak trim along chopon lapels & waist sash
+    ctx.strokeStyle = '#d9a441';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(51, 16);
+    ctx.lineTo(64, 54);
+    ctx.lineTo(77, 16);
+    ctx.stroke();
+    ctx.fillStyle = '#c8922f';
+    ctx.fillRect(62, 54, 4, 70);
+    // Waist belt/belbog' band
+    ctx.fillStyle = 'rgba(130,32,32,0.55)';
+    ctx.fillRect(0, 92, 128, 12);
+    ctx.fillStyle = '#e5b858';
+    ctx.fillRect(0, 92, 128, 2);
+    ctx.fillRect(0, 102, 128, 2);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.min(4, anisotropy);
+    tex.needsUpdate = true;
+    texs.push(tex);
+    return tex;
+  };
+
+  const createDoppiCapTexture = (): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#141b29';
+    ctx.fillRect(0, 0, 128, 128);
+    // White jiyak rim band
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(0, 104, 128, 8);
+    // Four classic bodom almond motifs around crown
+    ctx.fillStyle = '#f8fafc';
+    for (let k = 0; k < 4; k++) {
+      const cx = 16 + k * 32;
+      ctx.beginPath();
+      ctx.ellipse(cx, 66, 7, 15, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#141b29';
+      ctx.beginPath();
+      ctx.arc(cx, 71, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    texs.push(tex);
+    return tex;
+  };
+
   /**
-   * Builds anatomically proportioned 3D human spectators (Sculpted Torso & Neck + Jawed Head + Hair +
-   * Dual Articulated Arms + Seated/Standing Trousers) using 6 GPU InstancedMesh layers.
+   * Builds diverse, anatomically proportioned 3D human spectators with clear faces,
+   * varied hairstyles/headwear (short hair, swept hair, Uzbek do'ppi, ro'mol headscarf, cap),
+   * modern & traditional Uzbek clothing, natural body variation, seated leg posture,
+   * and staggered clapping / cheering / conversing / watching animations.
    */
   const addArticulatedCrowd = (
     positions: Array<{ x: number; y: number; z: number; rotY: number; scale: number; seated?: boolean }>,
@@ -339,7 +520,7 @@ export function buildArenaEnvironment(
     const count = positions.length;
     if (count === 0) return;
 
-    // Anatomically contoured human upper torso + shoulders + neck
+    // Sculpted upper torso + shoulders + neck (UV seam rotated to back so u=0.5 faces front)
     const torsoPts = [
       new THREE.Vector2(0.0, 0.0),
       new THREE.Vector2(0.145, 0.02),
@@ -352,8 +533,9 @@ export function buildArenaEnvironment(
       new THREE.Vector2(0.0, 0.545),
     ];
     const torsoGeo = track(new THREE.LatheGeometry(torsoPts, 14));
+    torsoGeo.rotateY(Math.PI);
 
-    // Sculpted human head (chin/jaw -> cheeks -> forehead -> crown)
+    // Sculpted human head (chin/jaw -> cheeks -> forehead -> crown; seam at back)
     const headPts = [
       new THREE.Vector2(0.0, 0.0),
       new THREE.Vector2(0.052, 0.015),
@@ -364,162 +546,456 @@ export function buildArenaEnvironment(
       new THREE.Vector2(0.0, 0.228),
     ];
     const headGeo = track(new THREE.LatheGeometry(headPts, 14));
+    headGeo.rotateY(Math.PI);
 
-    // Natural hair cap covering temples & crown
-    const hairPts = [
-      new THREE.Vector2(0.084, 0.095),
-      new THREE.Vector2(0.092, 0.135),
-      new THREE.Vector2(0.088, 0.185),
+    // Variant 0: Short athletic crop hair
+    const hairShortPts = [
+      new THREE.Vector2(0.083, 0.105),
+      new THREE.Vector2(0.091, 0.142),
+      new THREE.Vector2(0.088, 0.186),
       new THREE.Vector2(0.056, 0.224),
-      new THREE.Vector2(0.0, 0.236),
+      new THREE.Vector2(0.0, 0.235),
     ];
-    const hairGeo = track(new THREE.LatheGeometry(hairPts, 14));
+    const hairShortGeo = track(new THREE.LatheGeometry(hairShortPts, 14));
+    hairShortGeo.rotateY(Math.PI);
 
-    // Separate natural left & right arms
+    // Variant 1: Fuller layered / swept hair
+    const hairFullPts = [
+      new THREE.Vector2(0.089, 0.045),
+      new THREE.Vector2(0.098, 0.11),
+      new THREE.Vector2(0.097, 0.175),
+      new THREE.Vector2(0.068, 0.228),
+      new THREE.Vector2(0.0, 0.244),
+    ];
+    const hairFullGeo = track(new THREE.LatheGeometry(hairFullPts, 14));
+    hairFullGeo.rotateY(Math.PI);
+
+    // Variant 2: Traditional square-crowned Uzbek Do'ppi
+    const doppiPts = [
+      new THREE.Vector2(0.086, 0.135),
+      new THREE.Vector2(0.093, 0.155),
+      new THREE.Vector2(0.089, 0.215),
+      new THREE.Vector2(0.062, 0.236),
+      new THREE.Vector2(0.0, 0.242),
+    ];
+    const doppiGeo = track(new THREE.LatheGeometry(doppiPts, 4));
+    doppiGeo.rotateY(Math.PI / 4);
+
+    // Variant 3: Traditional Ro'mol headscarf / draped wrap
+    const scarfPts = [
+      new THREE.Vector2(0.118, -0.02),
+      new THREE.Vector2(0.108, 0.06),
+      new THREE.Vector2(0.096, 0.14),
+      new THREE.Vector2(0.088, 0.205),
+      new THREE.Vector2(0.046, 0.238),
+      new THREE.Vector2(0.0, 0.245),
+    ];
+    const scarfGeo = track(new THREE.LatheGeometry(scarfPts, 12));
+    scarfGeo.rotateY(Math.PI);
+
+    // Natural articulated arms + sculpted seated/standing legs
     const armGeo = track(new THREE.CapsuleGeometry(0.044, 0.26, 4, 8));
-    // Lower body trousers (seated lap or standing legs block)
-    const legsGeo = track(new THREE.CapsuleGeometry(0.13, 0.26, 4, 8));
+    const legsStandGeo = track(new THREE.CapsuleGeometry(0.13, 0.34, 4, 8));
+    const legsSeatedGeo = track(new THREE.BoxGeometry(0.28, 0.24, 0.34));
 
-    const torsoMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.84, metalness: 0.04 }));
-    const headMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.68, metalness: 0.02 }));
+    const faceTex = createSpectatorFaceTexture();
+    const modernTex = createModernClothingTexture();
+    const tradTex = createTraditionalClothingTexture();
+    const doppiTex = createDoppiCapTexture();
+
+    const modernTorsoMat = trackMat(new THREE.MeshStandardMaterial({ map: modernTex, roughness: 0.8, metalness: 0.04 }));
+    const tradTorsoMat = trackMat(new THREE.MeshStandardMaterial({ map: tradTex, roughness: 0.82, metalness: 0.06 }));
+    const headMat = trackMat(new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.66, metalness: 0.02 }));
     const hairMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.03 }));
-    const armMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.84, metalness: 0.04 }));
+    const doppiMat = trackMat(new THREE.MeshStandardMaterial({ map: doppiTex, roughness: 0.78, metalness: 0.05 }));
+    const scarfMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.72, metalness: 0.04 }));
+    const armMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04 }));
     const legsMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0.02 }));
 
-    const torsoMesh = new THREE.InstancedMesh(torsoGeo, torsoMat, count);
-    const headMesh = new THREE.InstancedMesh(headGeo, headMat, count);
-    const hairMesh = new THREE.InstancedMesh(hairGeo, hairMat, count);
-    const armLMesh = new THREE.InstancedMesh(armGeo, armMat, count);
-    const armRMesh = new THREE.InstancedMesh(armGeo, armMat, count);
-    const legsMesh = new THREE.InstancedMesh(legsGeo, legsMat, count);
-
-    const jacketPalette = [
-      '#1e293b',
-      '#1e3a5f',
-      '#2c3e50',
-      '#3b2a24',
-      '#0f4c5c',
-      '#3f4d63',
-      '#5c1d18',
-      '#243347',
-      '#cbd5e1',
-      '#365314',
+    const modernClothesPalette = [
+      '#1e293b', '#1e3a5f', '#334155', '#475569', '#0f4c5c',
+      '#7f1d1d', '#14532d', '#cbd5e1', '#3b2a24', '#312e81',
     ];
-    const pantsPalette = ['#111827', '#1e293b', '#27272a', '#1c1917'];
-    const skinPalette = ['#d6a47e', '#c9936d', '#dfb390', '#c08862'];
-    const hairPalette = ['#181412', '#261e19', '#302723', '#524b46', '#0f172a'];
+    const tradClothesPalette = [
+      '#172554', '#065f46', '#7c2d12', '#581c87', '#831843',
+      '#1e3a8a', '#3f6212', '#92400e', '#1f2937',
+    ];
+    const pantsPalette = ['#0f172a', '#1e293b', '#27272a', '#1c1917', '#334155', '#172554'];
+    const skinPalette = ['#dfb390', '#d6a47e', '#c9936d', '#c08862', '#e5be9e', '#b67d58', '#d29c76'];
+    const hairPalette = ['#151210', '#241c17', '#362a23', '#4b3b30', '#6b645f', '#0f172a'];
+    const scarfPalette = ['#f1f5f9', '#cbd5e1', '#0f766e', '#7c2d12', '#1e3a8a', '#be123c', '#d97706'];
     const c = new THREE.Color();
 
-    // Split crowd into 3 staggered phase groups so spectators move naturally instead of in unison
-    const bucketCount = 3;
-    const buckets: Array<typeof positions> = [[], [], []];
+    // Deterministic hash per spectator so adjacent seats look distinct
+    const hashOf = (idx: number, x: number, z: number) => {
+      const n = Math.sin(idx * 12.9898 + x * 78.233 + z * 37.719) * 43758.5453;
+      return Math.abs(n - Math.floor(n));
+    };
+
+    // Split into 4 staggered phase buckets (0: clapping, 1: cheering, 2: talking, 3: watching)
+    const bucketCount = 4;
+    type CrowdItem = {
+      p: (typeof positions)[number];
+      gIdx: number;
+      h1: number;
+      h2: number;
+      h3: number;
+      isTrad: boolean;
+      headStyle: 0 | 1 | 2 | 3; // 0: short, 1: full, 2: doppi, 3: scarf
+      role: 'clap' | 'cheer' | 'talk' | 'watch';
+    };
+    const buckets: CrowdItem[][] = [[], [], [], []];
+
     positions.forEach((p, idx) => {
-      buckets[idx % bucketCount].push(p);
+      const h1 = hashOf(idx + 1, p.x, p.z);
+      const h2 = hashOf(idx + 17, p.z, p.x);
+      const h3 = hashOf(idx + 53, p.x + p.z, p.x - p.z);
+      const isTrad = h1 < 0.4;
+      const headStyle: 0 | 1 | 2 | 3 =
+        h2 < 0.34 ? 0 : h2 < 0.62 ? 1 : h2 < 0.84 ? 2 : 3;
+      const role: CrowdItem['role'] =
+        h3 < 0.27 ? 'clap' : h3 < 0.43 ? 'cheer' : h3 < 0.67 ? 'talk' : 'watch';
+      const bIdx = idx % bucketCount;
+      buckets[bIdx].push({ p, gIdx: idx, h1, h2, h3, isTrad, headStyle, role });
     });
 
-    buckets.forEach((bucket, bIdx) => {
-      const bCount = bucket.length;
-      if (bCount === 0) return;
+    const scratchObj = new THREE.Object3D();
 
-      const torsoMesh = new THREE.InstancedMesh(torsoGeo, torsoMat, bCount);
+    buckets.forEach((bucket, bIdx) => {
+      if (bucket.length === 0) return;
+
+      const modernList = bucket.filter((it) => !it.isTrad);
+      const tradList = bucket.filter((it) => it.isTrad);
+      const shortHairList = bucket.filter((it) => it.headStyle === 0);
+      const fullHairList = bucket.filter((it) => it.headStyle === 1);
+      const doppiList = bucket.filter((it) => it.headStyle === 2);
+      const scarfList = bucket.filter((it) => it.headStyle === 3);
+
+      const bCount = bucket.length;
       const headMesh = new THREE.InstancedMesh(headGeo, headMat, bCount);
-      const hairMesh = new THREE.InstancedMesh(hairGeo, hairMat, bCount);
       const armLMesh = new THREE.InstancedMesh(armGeo, armMat, bCount);
       const armRMesh = new THREE.InstancedMesh(armGeo, armMat, bCount);
-      const legsMesh = new THREE.InstancedMesh(legsGeo, legsMat, bCount);
+
+      const seatedList = bucket.filter((it) => it.p.seated);
+      const standList = bucket.filter((it) => !it.p.seated);
+      if (seatedList.length > 0) {
+        const legsSeatedMesh = new THREE.InstancedMesh(legsSeatedGeo, legsMat, seatedList.length);
+        seatedList.forEach((it, idx) => {
+          const { p, gIdx } = it;
+          const sc = p.scale;
+          const fSin = Math.sin(p.rotY);
+          const fCos = Math.cos(p.rotY);
+          dummy.position.set(p.x + fSin * 0.14 * sc, p.y + 0.13 * sc, p.z + fCos * 0.14 * sc);
+          dummy.rotation.set(0.06, p.rotY, 0);
+          dummy.scale.set(sc * (0.94 + it.h2 * 0.14), sc, sc);
+          dummy.updateMatrix();
+          legsSeatedMesh.setMatrixAt(idx, dummy.matrix);
+          c.set(pantsPalette[gIdx % pantsPalette.length]);
+          legsSeatedMesh.setColorAt(idx, c);
+        });
+        legsSeatedMesh.computeBoundingSphere();
+        group.add(legsSeatedMesh);
+      }
+      if (standList.length > 0) {
+        const legsStandMesh = new THREE.InstancedMesh(legsStandGeo, legsMat, standList.length);
+        standList.forEach((it, idx) => {
+          const { p, gIdx } = it;
+          const sc = p.scale;
+          dummy.position.set(p.x, p.y + 0.28 * sc, p.z);
+          dummy.rotation.set(0, p.rotY, 0);
+          dummy.scale.set(1.12 * sc, 1.35 * sc, 0.86 * sc);
+          dummy.updateMatrix();
+          legsStandMesh.setMatrixAt(idx, dummy.matrix);
+          c.set(pantsPalette[gIdx % pantsPalette.length]);
+          legsStandMesh.setColorAt(idx, c);
+        });
+        legsStandMesh.computeBoundingSphere();
+        group.add(legsStandMesh);
+      }
+
+      const buildTorsoMesh = (list: CrowdItem[], mat: THREE.MeshStandardMaterial, palette: string[]) => {
+        if (list.length === 0) return;
+        const mesh = new THREE.InstancedMesh(torsoGeo, mat, list.length);
+        list.forEach((it, idx) => {
+          const { p, gIdx } = it;
+          const sc = p.scale;
+          const hipLift = p.seated ? 0.24 * sc : 0.44 * sc;
+          const leanFwd = it.role === 'watch' ? 0.12 : p.seated ? 0.04 + it.h3 * 0.06 : 0.02;
+          const shoulderScale = 0.88 + it.h2 * 0.26;
+          const chestDepth = 0.68 + it.h1 * 0.14;
+          dummy.position.set(p.x, p.y + hipLift, p.z);
+          dummy.rotation.set(leanFwd, p.rotY + (it.role === 'talk' ? ((gIdx % 2 === 0 ? 1 : -1) * 0.12) : 0), 0);
+          dummy.scale.set(1.04 * shoulderScale * sc, sc, chestDepth * sc);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(idx, dummy.matrix);
+          c.set(palette[Math.floor(it.h3 * palette.length) % palette.length]);
+          mesh.setColorAt(idx, c);
+        });
+        mesh.computeBoundingSphere();
+        group.add(mesh);
+      };
+      buildTorsoMesh(modernList, modernTorsoMat, modernClothesPalette);
+      buildTorsoMesh(tradList, tradTorsoMat, tradClothesPalette);
+
+      const hairShortMesh = shortHairList.length > 0 ? new THREE.InstancedMesh(hairShortGeo, hairMat, shortHairList.length) : null;
+      const hairFullMesh = fullHairList.length > 0 ? new THREE.InstancedMesh(hairFullGeo, hairMat, fullHairList.length) : null;
+      const doppiMesh = doppiList.length > 0 ? new THREE.InstancedMesh(doppiGeo, doppiMat, doppiList.length) : null;
+      const scarfMesh = scarfList.length > 0 ? new THREE.InstancedMesh(scarfGeo, scarfMat, scarfList.length) : null;
+
+      // Track head/hair index per bucket item so talking/clapping animations stay lightweight
+      const shortIdxMap = new Map<number, number>();
+      const fullIdxMap = new Map<number, number>();
+      const doppiIdxMap = new Map<number, number>();
+      const scarfIdxMap = new Map<number, number>();
+      shortHairList.forEach((it, idx) => shortIdxMap.set(it.gIdx, idx));
+      fullHairList.forEach((it, idx) => fullIdxMap.set(it.gIdx, idx));
+      doppiList.forEach((it, idx) => doppiIdxMap.set(it.gIdx, idx));
+      scarfList.forEach((it, idx) => scarfIdxMap.set(it.gIdx, idx));
+
+      const animatedItems: Array<{
+        i: number;
+        it: CrowdItem;
+        headY: number;
+        headYaw: number;
+        headPitch: number;
+        shoulderY: number;
+        shoulderScale: number;
+        fSin: number;
+        fCos: number;
+        rightX: number;
+        rightZ: number;
+        subMesh: THREE.InstancedMesh | null;
+        subIdx: number;
+        subRotX: number;
+        subScaleX: number;
+        subScaleZ: number;
+        subYOffset: number;
+      }> = [];
 
       for (let i = 0; i < bCount; i++) {
-        const gIdx = i * bucketCount + bIdx;
-        const p = bucket[i];
+        const it = bucket[i];
+        const { p, gIdx } = it;
         const sc = p.scale;
-        const hipLift = p.seated ? 0.16 * sc : 0.42 * sc;
-        const forwardSin = Math.sin(p.rotY);
-        const forwardCos = Math.cos(p.rotY);
-        const rightX = forwardCos;
-        const rightZ = -forwardSin;
+        const hipLift = p.seated ? 0.24 * sc : 0.44 * sc;
+        const shoulderScale = 0.88 + it.h2 * 0.26;
+        const fSin = Math.sin(p.rotY);
+        const fCos = Math.cos(p.rotY);
+        const rightX = fCos;
+        const rightZ = -fSin;
 
-        // Seated lap or standing trousers
-        dummy.position.set(
-          p.x + (p.seated ? forwardSin * 0.09 * sc : 0),
-          p.y + (p.seated ? 0.11 * sc : 0.24 * sc),
-          p.z + (p.seated ? forwardCos * 0.09 * sc : 0),
-        );
-        dummy.rotation.set(p.seated ? Math.PI * 0.45 : 0, p.rotY, 0);
-        dummy.scale.set(1.18 * sc, p.seated ? 0.92 * sc : 1.38 * sc, 0.85 * sc);
-        dummy.updateMatrix();
-        legsMesh.setMatrixAt(i, dummy.matrix);
-        c.set(pantsPalette[gIdx % pantsPalette.length]);
-        legsMesh.setColorAt(i, c);
-
-        // Human Torso & Neck with subtle natural shoulder-width/posture variation
-        const jacketColor = jacketPalette[gIdx % jacketPalette.length];
-        const leanFwd = p.seated ? 0.05 + (gIdx % 3) * 0.04 : 0.02;
-        const shoulderScale = 1.0 + ((gIdx % 5) - 2) * 0.04;
-        dummy.position.set(p.x, p.y + hipLift, p.z);
-        dummy.rotation.set(leanFwd, p.rotY + ((gIdx % 3) - 1) * 0.04, 0);
-        dummy.scale.set(1.06 * shoulderScale * sc, sc, 0.72 * sc);
-        dummy.updateMatrix();
-        torsoMesh.setMatrixAt(i, dummy.matrix);
-        c.set(jacketColor);
-        torsoMesh.setColorAt(i, c);
-
-        // Sculpted Human Head with varied gaze focus toward center ring
         const headY = p.y + hipLift + 0.50 * sc;
-        const headYaw = p.rotY + ((gIdx % 7) - 3) * 0.06;
+        const talkDir = it.role === 'talk' ? (gIdx % 2 === 0 ? 0.28 : -0.28) : 0;
+        const headYaw = p.rotY + talkDir + (it.h1 - 0.5) * 0.16;
+        const headPitch = it.role === 'watch' ? 0.08 : (it.h2 - 0.5) * 0.08;
+
         dummy.position.set(p.x, headY, p.z);
-        dummy.rotation.set(((gIdx % 3) - 1) * 0.04, headYaw, 0);
-        dummy.scale.set(0.92 * sc, sc, 1.05 * sc);
+        dummy.rotation.set(headPitch, headYaw, 0);
+        dummy.scale.set(0.92 * sc, sc, 1.04 * sc);
         dummy.updateMatrix();
         headMesh.setMatrixAt(i, dummy.matrix);
-        c.set(skinPalette[gIdx % skinPalette.length]);
+        c.set(skinPalette[Math.floor(it.h2 * skinPalette.length) % skinPalette.length]);
         headMesh.setColorAt(i, c);
 
-        // Hair cap or Uzbek doppi-inspired dark crown cap
-        const isDoppi = gIdx % 5 === 0;
-        dummy.position.set(p.x - forwardSin * 0.012 * sc, headY + (isDoppi ? 0.014 : 0.005) * sc, p.z - forwardCos * 0.012 * sc);
-        dummy.rotation.set(isDoppi ? -0.06 : -0.18, headYaw, 0);
-        dummy.scale.set((isDoppi ? 0.98 : 0.95) * sc, sc, (isDoppi ? 1.08 : 1.07) * sc);
-        dummy.updateMatrix();
-        hairMesh.setMatrixAt(i, dummy.matrix);
-        c.set(isDoppi ? '#101828' : hairPalette[gIdx % hairPalette.length]);
-        hairMesh.setColorAt(i, c);
+        let subMesh: THREE.InstancedMesh | null = null;
+        let subIdx = -1;
+        let subRotX = -0.12;
+        let subScaleX = 0.96;
+        let subScaleZ = 1.07;
+        let subYOffset = 0.004;
 
-        // Natural Left & Right Arms (varied poses: cheering, resting on knees, crossed)
-        const cheering = gIdx % 6 === 0;
-        const armRaisedHalf = gIdx % 6 === 3;
+        if (it.headStyle === 0 && hairShortMesh) {
+          subMesh = hairShortMesh;
+          subIdx = shortIdxMap.get(gIdx)!;
+          c.set(hairPalette[Math.floor(it.h3 * hairPalette.length) % hairPalette.length]);
+        } else if (it.headStyle === 1 && hairFullMesh) {
+          subMesh = hairFullMesh;
+          subIdx = fullIdxMap.get(gIdx)!;
+          subScaleX = 0.99;
+          subScaleZ = 1.09;
+          c.set(hairPalette[Math.floor(it.h1 * hairPalette.length) % hairPalette.length]);
+        } else if (it.headStyle === 2 && doppiMesh) {
+          subMesh = doppiMesh;
+          subIdx = doppiIdxMap.get(gIdx)!;
+          subRotX = -0.05;
+          subScaleX = 1.0;
+          subScaleZ = 1.08;
+          subYOffset = 0.015;
+          c.set('#ffffff');
+        } else if (scarfMesh) {
+          subMesh = scarfMesh;
+          subIdx = scarfIdxMap.get(gIdx)!;
+          subRotX = -0.06;
+          subScaleX = 1.02;
+          subScaleZ = 1.10;
+          c.set(scarfPalette[Math.floor(it.h3 * scarfPalette.length) % scarfPalette.length]);
+        }
+
+        if (subMesh && subIdx >= 0) {
+          dummy.position.set(
+            p.x - fSin * 0.012 * sc,
+            headY + subYOffset * sc,
+            p.z - fCos * 0.012 * sc,
+          );
+          dummy.rotation.set(headPitch + subRotX, headYaw, 0);
+          dummy.scale.set(subScaleX * sc, sc, subScaleZ * sc);
+          dummy.updateMatrix();
+          subMesh.setMatrixAt(subIdx, dummy.matrix);
+          subMesh.setColorAt(subIdx, c);
+        }
+
+        const palette = it.isTrad ? tradClothesPalette : modernClothesPalette;
+        const jacketColor = palette[Math.floor(it.h3 * palette.length) % palette.length];
         const shoulderY = p.y + hipLift + 0.34 * sc;
+
         for (const side of [-1, 1] as const) {
           const armMesh = side === 1 ? armLMesh : armRMesh;
-          const lift = cheering ? 0.17 : armRaisedHalf && side === 1 ? 0.04 : -0.05;
-          const fwd = cheering ? 0.14 : armRaisedHalf && side === 1 ? 0.11 : 0.06;
+          const isCheer = it.role === 'cheer';
+          const isClap = it.role === 'clap';
+          const lift = isCheer ? 0.16 : isClap ? 0.02 : -0.06;
+          const fwd = isCheer ? 0.12 : isClap ? 0.17 : 0.06;
+          const inward = isClap ? 0.14 : 0.21 * shoulderScale;
           dummy.position.set(
-            p.x + rightX * side * 0.21 * shoulderScale * sc + forwardSin * fwd * sc,
+            p.x + rightX * side * inward * sc + fSin * fwd * sc,
             shoulderY + lift * sc,
-            p.z + rightZ * side * 0.21 * shoulderScale * sc + forwardCos * fwd * sc,
+            p.z + rightZ * side * inward * sc + fCos * fwd * sc,
           );
-          dummy.rotation.set(cheering ? -1.02 : armRaisedHalf && side === 1 ? -0.68 : -0.35, p.rotY, side * (cheering ? 0.24 : 0.15));
+          dummy.rotation.set(
+            isCheer ? -1.06 : isClap ? -0.92 : -0.34,
+            p.rotY,
+            side * (isCheer ? 0.22 : isClap ? -0.38 : 0.14),
+          );
           dummy.scale.set(sc, sc, sc);
           dummy.updateMatrix();
           armMesh.setMatrixAt(i, dummy.matrix);
           c.set(jacketColor);
           armMesh.setColorAt(i, c);
         }
+
+        // Select a balanced active subset for full 3D matrix clapping, cheering & talking nods
+        if ((it.role === 'clap' || it.role === 'cheer' || it.role === 'talk') && i % (isMobile ? 3 : 2) === 0) {
+          animatedItems.push({
+            i,
+            it,
+            headY,
+            headYaw,
+            headPitch,
+            shoulderY,
+            shoulderScale,
+            fSin,
+            fCos,
+            rightX,
+            rightZ,
+            subMesh,
+            subIdx,
+            subRotX,
+            subScaleX,
+            subScaleZ,
+            subYOffset,
+          });
+        }
       }
 
-      torsoMesh.computeBoundingSphere();
+      const hairMeshes: THREE.InstancedMesh[] = [];
+      for (const hm of [hairShortMesh, hairFullMesh, doppiMesh, scarfMesh]) {
+        if (hm) {
+          hm.computeBoundingSphere();
+          group.add(hm);
+          hairMeshes.push(hm);
+        }
+      }
       headMesh.computeBoundingSphere();
-      hairMesh.computeBoundingSphere();
       armLMesh.computeBoundingSphere();
       armRMesh.computeBoundingSphere();
-      legsMesh.computeBoundingSphere();
-      group.add(legsMesh, torsoMesh, headMesh, hairMesh, armLMesh, armRMesh);
+      group.add(headMesh, armLMesh, armRMesh);
+
       crowdGroups.push({
         armL: armLMesh,
         armR: armRMesh,
         head: headMesh,
-        hair: hairMesh,
-        phase: bIdx * 2.1,
+        hairMeshes,
+        phase: bIdx * 1.7,
       });
+
+      if (animatedItems.length > 0) {
+        activeCrowdUpdates.push((time: number) => {
+          let headDirty = false;
+          let armsDirty = false;
+          let hairDirty = false;
+          for (let k = 0; k < animatedItems.length; k++) {
+            const a = animatedItems[k];
+            const { p } = a.it;
+            const sc = p.scale;
+            const ph = time + a.it.h1 * 6.28;
+
+            if (a.it.role === 'talk') {
+              const talkYaw = a.headYaw + Math.sin(ph * 2.1) * 0.14;
+              const talkPitch = a.headPitch + Math.sin(ph * 4.3) * 0.06;
+              scratchObj.position.set(p.x, a.headY, p.z);
+              scratchObj.rotation.set(talkPitch, talkYaw, 0);
+              scratchObj.scale.set(0.92 * sc, sc, 1.04 * sc);
+              scratchObj.updateMatrix();
+              headMesh.setMatrixAt(a.i, scratchObj.matrix);
+              headDirty = true;
+
+              if (a.subMesh && a.subIdx >= 0) {
+                scratchObj.position.set(
+                  p.x - a.fSin * 0.012 * sc,
+                  a.headY + a.subYOffset * sc,
+                  p.z - a.fCos * 0.012 * sc,
+                );
+                scratchObj.rotation.set(
+                  talkPitch + a.subRotX,
+                  talkYaw,
+                  0,
+                );
+                scratchObj.scale.set(a.subScaleX * sc, sc, a.subScaleZ * sc);
+                scratchObj.updateMatrix();
+                a.subMesh.setMatrixAt(a.subIdx, scratchObj.matrix);
+                hairDirty = true;
+              }
+            } else if (a.it.role === 'clap') {
+              const clapWave = Math.abs(Math.sin(ph * 5.2));
+              const inward = (0.09 + clapWave * 0.07) * sc;
+              for (const side of [-1, 1] as const) {
+                const armMesh = side === 1 ? armLMesh : armRMesh;
+                scratchObj.position.set(
+                  p.x + a.rightX * side * inward + a.fSin * 0.18 * sc,
+                  a.shoulderY + (0.02 + clapWave * 0.03) * sc,
+                  p.z + a.rightZ * side * inward + a.fCos * 0.18 * sc,
+                );
+                scratchObj.rotation.set(-0.92, p.rotY, side * (-0.42 + clapWave * 0.18));
+                scratchObj.scale.set(sc, sc, sc);
+                scratchObj.updateMatrix();
+                armMesh.setMatrixAt(a.i, scratchObj.matrix);
+              }
+              armsDirty = true;
+            } else if (a.it.role === 'cheer') {
+              const pump = Math.sin(ph * 4.4) * 0.07;
+              for (const side of [-1, 1] as const) {
+                const armMesh = side === 1 ? armLMesh : armRMesh;
+                scratchObj.position.set(
+                  p.x + a.rightX * side * 0.21 * a.shoulderScale * sc + a.fSin * 0.12 * sc,
+                  a.shoulderY + (0.16 + pump * side) * sc,
+                  p.z + a.rightZ * side * 0.21 * a.shoulderScale * sc + a.fCos * 0.12 * sc,
+                );
+                scratchObj.rotation.set(-1.12 + pump, p.rotY, side * 0.24);
+                scratchObj.scale.set(sc, sc, sc);
+                scratchObj.updateMatrix();
+                armMesh.setMatrixAt(a.i, scratchObj.matrix);
+              }
+              armsDirty = true;
+            }
+          }
+          if (headDirty) headMesh.instanceMatrix.needsUpdate = true;
+          if (armsDirty) {
+            armLMesh.instanceMatrix.needsUpdate = true;
+            armRMesh.instanceMatrix.needsUpdate = true;
+          }
+          if (hairDirty) {
+            for (const hm of hairMeshes) hm.instanceMatrix.needsUpdate = true;
+          }
+        });
+      }
     });
   };
 
@@ -723,7 +1199,8 @@ export function buildArenaEnvironment(
       group.add(rimStep);
     }
 
-    // Individual Stadium Seats + Realistic Seated Human Crowd
+    // Fuller, Lively Stadium Seats + Diverse Seated Human Crowd across 4 Tiers
+    const seatPositions: Array<{ x: number; y: number; z: number; rotY: number }> = [];
     const crowdPositions: Array<{
       x: number;
       y: number;
@@ -732,41 +1209,62 @@ export function buildArenaEnvironment(
       scale: number;
       seated: boolean;
     }> = [];
-    for (let i = 0; i < 180; i++) {
-      const tier = i % 4;
-      const angle = Math.PI * 0.66 + (i / 179) * Math.PI * 1.68 + tier * 0.025;
-      const rad = 11.4 + tier * 2.15 + ((i % 3) - 1) * 0.22;
-      const px = Math.sin(angle) * rad;
-      const pz = Math.cos(angle) * rad;
-      if (tier < 2 && px > 2.2 && px < 8.4 && pz < -8.0) continue;
-      crowdPositions.push({
-        x: px,
-        y: 0.91 + tier * 1.12,
-        z: pz,
-        rotY: Math.atan2(-px, -pz),
-        scale: 0.92 + (i % 4) * 0.04,
-        seated: true,
-      });
+    const seatSpacing = isMobile ? 1.02 : 0.84;
+    const arcStart = Math.PI * 0.65;
+    const arcSpan = Math.PI * 1.70;
+    for (let tier = 0; tier < 4; tier++) {
+      const baseRad = 11.45 + tier * 2.15;
+      const tierCount = Math.floor((arcSpan * baseRad) / seatSpacing);
+      for (let j = 0; j < tierCount; j++) {
+        // Natural stadium radial walkway aisles every 11 seats
+        if (j % 11 === 5) continue;
+        const angle = arcStart + (j / Math.max(1, tierCount - 1)) * arcSpan + tier * 0.015;
+        const px = Math.sin(angle) * baseRad;
+        const pz = Math.cos(angle) * baseRad;
+        if (tier < 2 && px > 2.1 && px < 8.5 && pz < -7.8) continue;
+        const py = 0.91 + tier * 1.12;
+        const rotY = Math.atan2(-px, -pz);
+        seatPositions.push({ x: px, y: py, z: pz, rotY });
+
+        // ~90% seat occupancy so realistic empty stadium seats peek through naturally
+        const occHash = Math.abs(Math.sin((tier + 1) * 19.3 + j * 43.7) * 913.1);
+        if (occHash - Math.floor(occHash) > 0.9) continue;
+        const jitterR = ((j % 3) - 1) * 0.08;
+        crowdPositions.push({
+          x: Math.sin(angle) * (baseRad + jitterR),
+          y: py,
+          z: Math.cos(angle) * (baseRad + jitterR),
+          rotY,
+          scale: 0.9 + ((j + tier) % 5) * 0.038,
+          seated: true,
+        });
+      }
     }
-    if (crowdPositions.length > 0) {
-      const seatGeo = track(new THREE.BoxGeometry(0.46, 0.42, 0.14));
+    if (seatPositions.length > 0) {
+      const seatBackGeo = track(new THREE.BoxGeometry(0.46, 0.44, 0.11));
+      const seatPanGeo = track(new THREE.BoxGeometry(0.44, 0.08, 0.36));
       const seatMat = trackMat(
-        new THREE.MeshStandardMaterial({ color: '#172554', roughness: 0.68, metalness: 0.15 }),
+        new THREE.MeshStandardMaterial({ color: '#172554', roughness: 0.65, metalness: 0.16 }),
       );
-      const seats = new THREE.InstancedMesh(seatGeo, seatMat, crowdPositions.length);
-      crowdPositions.forEach((p, idx) => {
-        dummy.position.set(
-          p.x - Math.sin(p.rotY) * 0.16,
-          p.y + 0.21,
-          p.z - Math.cos(p.rotY) * 0.16,
-        );
-        dummy.rotation.set(-0.1, p.rotY, 0);
+      const seatBacks = new THREE.InstancedMesh(seatBackGeo, seatMat, seatPositions.length);
+      const seatPans = new THREE.InstancedMesh(seatPanGeo, seatMat, seatPositions.length);
+      seatPositions.forEach((s, idx) => {
+        const fSin = Math.sin(s.rotY);
+        const fCos = Math.cos(s.rotY);
+        dummy.position.set(s.x - fSin * 0.17, s.y + 0.32, s.z - fCos * 0.17);
+        dummy.rotation.set(-0.08, s.rotY, 0);
         dummy.scale.setScalar(1);
         dummy.updateMatrix();
-        seats.setMatrixAt(idx, dummy.matrix);
+        seatBacks.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(s.x + fSin * 0.02, s.y + 0.16, s.z + fCos * 0.02);
+        dummy.rotation.set(0, s.rotY, 0);
+        dummy.updateMatrix();
+        seatPans.setMatrixAt(idx, dummy.matrix);
       });
-      seats.computeBoundingSphere();
-      group.add(seats);
+      seatBacks.computeBoundingSphere();
+      seatPans.computeBoundingSphere();
+      group.add(seatBacks, seatPans);
     }
     addArticulatedCrowd(crowdPositions);
 
@@ -1400,12 +1898,15 @@ export function buildArenaEnvironment(
         torchLights[i].intensity = 4.8 + Math.sin(time * 10 + i * 2.1) * 0.9;
       }
       for (const cg of crowdGroups) {
-        const clap = Math.abs(Math.sin(time * 4.4 + cg.phase)) * 0.024;
-        const nod = Math.sin(time * 1.9 + cg.phase) * 0.011;
+        const clap = Math.abs(Math.sin(time * 4.2 + cg.phase)) * 0.02;
+        const nod = Math.sin(time * 1.8 + cg.phase) * 0.009;
         cg.head.position.y = nod;
-        cg.hair.position.y = nod;
+        for (const hm of cg.hairMeshes) hm.position.y = nod;
         cg.armL.position.y = clap;
         cg.armR.position.y = clap * 0.85;
+      }
+      for (let i = 0; i < activeCrowdUpdates.length; i++) {
+        activeCrowdUpdates[i](time);
       }
     },
     dispose: () => {

@@ -9,6 +9,141 @@ export interface CustomGLBTemplate {
   name: string;
   scene: THREE.Group;
   animations: THREE.AnimationClip[];
+  boneCount: number;
+  mappedBoneCount: number;
+  hasSkinnedMesh: boolean;
+  animationCount: number;
+  rigStatus: 'ready' | 'partial' | 'unrigged';
+}
+
+const CANONICAL_BONE_ALIASES: Record<string, string> = {
+  // Core spine & head
+  hips: 'mixamorigHips',
+  pelvis: 'mixamorigHips',
+  hip: 'mixamorigHips',
+  rootbone: 'mixamorigHips',
+  spine: 'mixamorigSpine',
+  spine01: 'mixamorigSpine',
+  spine1: 'mixamorigSpine1',
+  spine02: 'mixamorigSpine1',
+  chest: 'mixamorigSpine1',
+  spine2: 'mixamorigSpine2',
+  spine03: 'mixamorigSpine2',
+  upperchest: 'mixamorigSpine2',
+  neck: 'mixamorigNeck',
+  neck01: 'mixamorigNeck',
+  head: 'mixamorigHead',
+  // Left arm
+  leftshoulder: 'mixamorigLeftShoulder',
+  claviclel: 'mixamorigLeftShoulder',
+  lclavicle: 'mixamorigLeftShoulder',
+  shoulderl: 'mixamorigLeftShoulder',
+  leftcollar: 'mixamorigLeftShoulder',
+  leftarm: 'mixamorigLeftArm',
+  leftupperarm: 'mixamorigLeftArm',
+  upperarml: 'mixamorigLeftArm',
+  lupperarm: 'mixamorigLeftArm',
+  arml: 'mixamorigLeftArm',
+  leftforearm: 'mixamorigLeftForeArm',
+  leftlowerarm: 'mixamorigLeftForeArm',
+  forearml: 'mixamorigLeftForeArm',
+  lowerarml: 'mixamorigLeftForeArm',
+  llowerarm: 'mixamorigLeftForeArm',
+  lefthand: 'mixamorigLeftHand',
+  handl: 'mixamorigLeftHand',
+  lhand: 'mixamorigLeftHand',
+  // Right arm
+  rightshoulder: 'mixamorigRightShoulder',
+  clavicler: 'mixamorigRightShoulder',
+  rclavicle: 'mixamorigRightShoulder',
+  shoulderr: 'mixamorigRightShoulder',
+  rightcollar: 'mixamorigRightShoulder',
+  rightarm: 'mixamorigRightArm',
+  rightupperarm: 'mixamorigRightArm',
+  upperarmr: 'mixamorigRightArm',
+  rupperarm: 'mixamorigRightArm',
+  armr: 'mixamorigRightArm',
+  rightforearm: 'mixamorigRightForeArm',
+  rightlowerarm: 'mixamorigRightForeArm',
+  forearmr: 'mixamorigRightForeArm',
+  lowerarmr: 'mixamorigRightForeArm',
+  rlowerarm: 'mixamorigRightForeArm',
+  righthand: 'mixamorigRightHand',
+  handr: 'mixamorigRightHand',
+  rhand: 'mixamorigRightHand',
+  // Left leg
+  leftupleg: 'mixamorigLeftUpLeg',
+  leftupperleg: 'mixamorigLeftUpLeg',
+  leftthigh: 'mixamorigLeftUpLeg',
+  thighl: 'mixamorigLeftUpLeg',
+  uplegl: 'mixamorigLeftUpLeg',
+  lthigh: 'mixamorigLeftUpLeg',
+  leftleg: 'mixamorigLeftLeg',
+  leftlowerleg: 'mixamorigLeftLeg',
+  leftcalf: 'mixamorigLeftLeg',
+  calfl: 'mixamorigLeftLeg',
+  shinl: 'mixamorigLeftLeg',
+  legl: 'mixamorigLeftLeg',
+  lcalf: 'mixamorigLeftLeg',
+  leftfoot: 'mixamorigLeftFoot',
+  footl: 'mixamorigLeftFoot',
+  lfoot: 'mixamorigLeftFoot',
+  lefttoebase: 'mixamorigLeftToeBase',
+  lefttoes: 'mixamorigLeftToeBase',
+  lefttoe: 'mixamorigLeftToeBase',
+  toel: 'mixamorigLeftToeBase',
+  toebasel: 'mixamorigLeftToeBase',
+  balll: 'mixamorigLeftToeBase',
+  // Right leg
+  rightupleg: 'mixamorigRightUpLeg',
+  rightupperleg: 'mixamorigRightUpLeg',
+  rightthigh: 'mixamorigRightUpLeg',
+  thighr: 'mixamorigRightUpLeg',
+  uplegr: 'mixamorigRightUpLeg',
+  rthigh: 'mixamorigRightUpLeg',
+  rightleg: 'mixamorigRightLeg',
+  rightlowerleg: 'mixamorigRightLeg',
+  rightcalf: 'mixamorigRightLeg',
+  calfr: 'mixamorigRightLeg',
+  shinr: 'mixamorigRightLeg',
+  legr: 'mixamorigRightLeg',
+  rcalf: 'mixamorigRightLeg',
+  rightfoot: 'mixamorigRightFoot',
+  footr: 'mixamorigRightFoot',
+  rfoot: 'mixamorigRightFoot',
+  righttoebase: 'mixamorigRightToeBase',
+  righttoes: 'mixamorigRightToeBase',
+  righttoe: 'mixamorigRightToeBase',
+  toer: 'mixamorigRightToeBase',
+  toebaser: 'mixamorigRightToeBase',
+  ballr: 'mixamorigRightToeBase',
+};
+
+function resolveCanonicalMixamoBoneName(rawName: string): string | null {
+  if (!rawName) return null;
+  // Strip Blender Mixamo prefix variants like "mixamorig:", "mixamorig1:", "Armature|"
+  let cleaned = rawName
+    .replace(/^.*\|/, '')
+    .replace(/^mixamorig\d*[:._]?/i, '')
+    .trim();
+
+  // Convert ".L" / ".R" / "_L" / "_R" / "-L" / "-R" suffixes cleanly
+  const compact = cleaned.replace(/[\s._-]+/g, '').toLowerCase();
+  if (CANONICAL_BONE_ALIASES[compact]) {
+    return CANONICAL_BONE_ALIASES[compact];
+  }
+
+  // Handle Left/Right prefix variants written as "L_UpperArm" or "R_Thigh"
+  const sideMatch = cleaned.match(/^(l|r|left|right)[\s._-]+(.+)$/i);
+  if (sideMatch) {
+    const side = sideMatch[1].toLowerCase().startsWith('l') ? 'left' : 'right';
+    const part = sideMatch[2].replace(/[\s._-]+/g, '').toLowerCase();
+    const candidate = `${side}${part}`;
+    if (CANONICAL_BONE_ALIASES[candidate]) {
+      return CANONICAL_BONE_ALIASES[candidate];
+    }
+  }
+  return null;
 }
 
 const customCharacterRegistry = new Map<string, CustomGLBTemplate>();
@@ -132,7 +267,7 @@ function getLoader(): GLTFLoader {
 
 /**
  * Normalizes any imported Mixamo or Blender GLB/GLTF character to 1.85m height,
- * bottom-center ground pivot (y = 0), shadows enabled, and clean PBR materials.
+ * bottom-center ground pivot (y = 0), shadows enabled, and canonical Mixamo bone names.
  */
 function normalizeImportedGLTF(gltf: GLTF, name: string): CustomGLBTemplate {
   const root = gltf.scene;
@@ -155,18 +290,79 @@ function normalizeImportedGLTF(gltf: GLTF, name: string): CustomGLBTemplate {
     root.position.sub(center);
   }
 
+  let boneCount = 0;
+  let hasSkinnedMesh = false;
+  const renamedBones = new Map<string, string>();
+  const claimedTargets = new Set<string>();
+  const bones: THREE.Bone[] = [];
+
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh) {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
     }
+    if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+      hasSkinnedMesh = true;
+    }
+    if ((obj as THREE.Bone).isBone) {
+      boneCount++;
+      bones.push(obj as THREE.Bone);
+      if (obj.name.startsWith('mixamorig') && !obj.name.includes(':')) {
+        claimedTargets.add(obj.name);
+      }
+    }
   });
+
+  // Remap non-standard or prefixed bone names to canonical mixamorig* names
+  for (const bone of bones) {
+    const canonical = resolveCanonicalMixamoBoneName(bone.name);
+    if (!canonical) continue;
+    if (bone.name === canonical) {
+      claimedTargets.add(canonical);
+      continue;
+    }
+    if (!claimedTargets.has(canonical)) {
+      renamedBones.set(bone.name, canonical);
+      bone.name = canonical;
+      claimedTargets.add(canonical);
+    }
+  }
+
+  // Update embedded animation tracks if any bone was renamed
+  const animations = gltf.animations ?? [];
+  if (renamedBones.size > 0 && animations.length > 0) {
+    for (const clip of animations) {
+      for (const track of clip.tracks) {
+        const dotIdx = track.name.lastIndexOf('.');
+        if (dotIdx <= 0) continue;
+        const nodeName = track.name.slice(0, dotIdx);
+        const prop = track.name.slice(dotIdx);
+        const mappedName = renamedBones.get(nodeName);
+        if (mappedName) {
+          track.name = `${mappedName}${prop}`;
+        }
+      }
+    }
+  }
+
+  const mappedBoneCount = claimedTargets.size;
+  const rigStatus: CustomGLBTemplate['rigStatus'] =
+    boneCount === 0 && !hasSkinnedMesh
+      ? 'unrigged'
+      : mappedBoneCount >= 12
+        ? 'ready'
+        : 'partial';
 
   return {
     name,
     scene: root,
-    animations: gltf.animations ?? [],
+    animations,
+    boneCount,
+    mappedBoneCount,
+    hasSkinnedMesh,
+    animationCount: animations.length,
+    rigStatus,
   };
 }
 
@@ -192,7 +388,8 @@ export async function loadGLBCharacterFromUrl(slotKey: string, url: string): Pro
   const gltf = await new Promise<GLTF>((resolve, reject) => {
     loader.load(url, resolve, undefined, reject);
   });
-  const template = normalizeImportedGLTF(gltf, slotKey);
+  const urlBase = url.split('?')[0].split('/').pop()?.replace(/\.(glb|gltf)$/i, '') || slotKey;
+  const template = normalizeImportedGLTF(gltf, urlBase);
   customCharacterRegistry.set(slotKey, template);
   return template;
 }
