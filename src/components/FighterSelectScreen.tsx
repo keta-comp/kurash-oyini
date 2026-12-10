@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Box, Check, Coins, Download, Eye, Gem, Link2, Lock, RotateCcw, Upload } from 'lucide-react';
+import { Box, Check, Cloud, Coins, Download, Eye, Gem, Link2, Lock, RotateCcw, Upload } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { FIGHTERS, getFighterById } from '../data/gameData';
 import { getCustomGLBCharacter, GLOBAL_GLB_KEY } from '../three/characterPipeline';
@@ -16,12 +16,16 @@ interface FighterSelectScreenProps {
   p2FighterId: string;
   unlockedFighterIds: string[];
   glbVersion?: number;
+  cloudSignedIn?: boolean;
+  cloudStatus?: string | null;
+  cloudProgress?: number | null;
   onToggleSound: () => void;
   onBack: () => void;
   onPreviewFighter: (id: string) => void;
   onInspectorChange: (view: InspectorViewMode, anim: CombatActionType | 'hero', wireframe: boolean) => void;
   onImportGLB: (fighterId: string, applyAll: boolean, file: File) => Promise<void>;
   onImportGLBUrl: (fighterId: string, applyAll: boolean, url: string) => Promise<void>;
+  onPublishGlobalCloud?: () => Promise<void>;
   onResetGLB: (fighterId: string, clearGlobal: boolean) => void;
   onExportGLB: () => void;
   onSelectFighter: (slot: 1 | 2, id: string) => void;
@@ -64,12 +68,16 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
   p2FighterId,
   unlockedFighterIds,
   glbVersion = 0,
+  cloudSignedIn = false,
+  cloudStatus = null,
+  cloudProgress = null,
   onToggleSound,
   onBack,
   onPreviewFighter,
   onInspectorChange,
   onImportGLB,
   onImportGLBUrl,
+  onPublishGlobalCloud,
   onResetGLB,
   onExportGLB,
   onSelectFighter,
@@ -390,6 +398,40 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
                     <div className="text-[10px] text-emerald-300 truncate">
                       GLB faol ({fighterGlb ? activeFighter.name : 'barcha polvonlar'}): {customGlb.name} • {customGlb.mappedBoneCount}/22 suyak • {customGlb.animationCount} klip
                     </div>
+                  )}
+                  {cloudProgress !== null && (
+                    <div className="flex flex-col gap-1">
+                      <div className="text-[10px] text-sky-300 font-semibold">
+                        Bulutga yuklanmoqda... {cloudProgress}%
+                      </div>
+                      <div className="h-1.5 rounded bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full bg-sky-400 transition-all duration-150"
+                          style={{ width: `${cloudProgress}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                  {cloudStatus && (
+                    <div className="text-[10px] text-sky-300 font-medium">{cloudStatus}</div>
+                  )}
+                  {globalGlb && onPublishGlobalCloud && cloudProgress === null && (
+                    <button
+                      type="button"
+                      disabled={glbBusy}
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        void onPublishGlobalCloud();
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-[10px] font-bold text-sky-200 flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Cloud className="w-3.5 h-3.5 text-sky-300" />
+                      <span>
+                        {cloudSignedIn
+                          ? 'Hamma telefonga qayta ulashish'
+                          : 'Hamma telefonda ko‘rinishi uchun ulashish (Google)'}
+                      </span>
+                    </button>
                   )}
                   {glbError && <div className="text-[10px] text-rose-300">{glbError}</div>}
                 </div>

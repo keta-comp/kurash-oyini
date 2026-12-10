@@ -1,16 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { User } from 'firebase/auth';
 import { soundEngine } from './audio/soundEngine';
 import { ArenaSelectScreen } from './components/ArenaSelectScreen';
 import { CombatHUD } from './components/CombatHUD';
 import { FighterSelectScreen } from './components/FighterSelectScreen';
 import { LandscapeGate } from './components/LandscapeGate';
 import { ModeSelectScreen } from './components/ModeSelectScreen';
+import { OnlineLobbyScreen } from './components/OnlineLobbyScreen';
 import { ProfileScreen } from './components/ProfileScreen';
 import { ResultScreen } from './components/ResultScreen';
 import { TitleScreen } from './components/TitleScreen';
 import { TournamentScreen } from './components/TournamentScreen';
 import { VsScreen } from './components/VsScreen';
 import { ACHIEVEMENTS, FIGHTERS, getFighterById, OUTFITS } from './data/gameData';
+import { auth, signInWithGoogle, signOutUser, subscribeAuth } from './firebase';
+import { publishGlobalGLBToCloud, syncGlobalModelFromCloud } from './services/globalModelSync';
+import { OnlineMatchSession, OnlineTransportMode } from './services/onlineMatch';
 import {
   clearCustomGLBCharacter,
   GLOBAL_GLB_KEY,
@@ -18,7 +23,6 @@ import {
   importGLBCharacterBuffer,
   loadGLBCharacterFromUrl,
 } from './three/characterPipeline';
-import { deletePersistedGLB, savePersistedGLB } from './utils/glbStorage';
 import { KuresEngine } from './three/combatEngine';
 import {
   ArenaId,
@@ -27,6 +31,8 @@ import {
   CombatSnapshot,
   GameMode,
   MatchResult,
+  OnlineRole,
+  OnlineRoomData,
   ProfileTab,
   SaveData,
   ScreenId,
@@ -34,6 +40,7 @@ import {
   TournamentState,
   WrestlingTechniqueId,
 } from './types/game';
+import { deletePersistedGLB, getPersistedGLB, savePersistedGLB } from './utils/glbStorage';
 import { loadSaveData, resetSaveData, saveSaveData, xpForNextLevel } from './utils/storage';
 
 function buildInitialTournament(playerFighterId: string): TournamentState {
@@ -60,12 +67,14 @@ function buildInitialTournament(playerFighterId: string): TournamentState {
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<KuresEngine | null>(null);
+  const onlineSessionRef = useRef<OnlineMatchSession | null>(null);
 
   const [save, setSave] = useState<SaveData>(() => loadSaveData());
   const [screen, setScreen] = useState<ScreenId>('title');
   const [fighterBackScreen, setFighterBackScreen] = useState<'title' | 'mode'>('title');
   const [profileTab, setProfileTab] = useState<ProfileTab>('profil');
   const [gameMode, setGameMode] = useState<GameMode>('ai');
+  const [p1OverrideId, setP1OverrideId] = useState<string | null>(null);
   const [p2FighterId, setP2FighterId] = useState<string>('bolat');
   const [tournament, setTournament] = useState<TournamentState>(() =>
     buildInitialTournament(loadSaveData().selectedFighterId),
@@ -77,12 +86,31 @@ export default function App() {
   const [matchRunId, setMatchRunId] = useState<number>(0);
   const [glbVersion, setGlbVersion] = useState<number>(0);
 
+  // Firebase Auth + Global Cloud Model sync state
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth.currentUser);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState<string | null>(null);
+  const [cloudProgress, setCloudProgress] = useState<number | null>(null);
+
+  // Online Room-Code Multiplayer state
+  const [onlineRole, setOnlineRole] = useState<OnlineRole>('none');
+  const [onlineRoom, setOnlineRoom] = useState<OnlineRoomData | null>(null);
+  const [onlineTransport, setOnlineTransport] = useState<OnlineTransportMode>('connecting');
+  const [onlineBusy, setOnlineBusy] = useState(false);
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+
   // Keep refs to current state for engine callbacks without tearing down WebGL
   const gameModeRef = useRef(gameMode);
   gameModeRef.current = gameMode;
 
+  const onlineRoleRef = useRef(onlineRole);
+  onlineRoleRef.current = onlineRole;
+
   const saveRef = useRef(save);
   saveRef.current = save;
+
+  const p1OverrideRef = useRef(p1OverrideId);
+  p1OverrideRef.current = p1OverrideId;
 
   const p2FighterIdRef = useRef(p2FighterId);
   p2FighterIdRef.current = p2FighterId;
@@ -117,10 +145,68 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    return subscribeAuth((u) => {
+      setFirebaseUser(u);
+      if (u?.displayName && saveRef.current.playerName === 'Polvon') {
+        updateSave((prev) => ({
+          ...prev,
+          playerName: u.displayName!.slice(0, 32),
+        }));
+      }
+    });
+  }, [updateSave]);
+
+  const cleanupOnlineSession = useCallback(async () => {
+    const sess = onlineSessionRef.current;
+    if (sess) {
+      await sess.finishRoom(null).catch(() => {});
+      sess.dispose();
+      onlineSessionRef.current = null;
+    }
+    setOnlineRole('none');
+    setOnlineRoom(null);
+    setOnlineTransport('connecting');
+    setOnlineError(null);
+    setP1OverrideId(null);
+  }, []);
+
+  const ensureOnlineSession = useCallback((): OnlineMatchSession => {
+    if (onlineSessionRef.current) return onlineSessionRef.current;
+    const sess = new OnlineMatchSession({
+      onRoomUpdate: (room) => {
+        setOnlineRoom(room);
+        if (room.status === 'playing' && screenRef.current === 'online_lobby') {
+          setGameMode('online');
+          setP1OverrideId(room.hostFighterId);
+          setP2FighterId(room.guestFighterId ?? 'bolat');
+          updateSave((prev) => ({ ...prev, selectedArenaId: room.arenaId }));
+          setScreen('vs');
+        } else if (room.status === 'finished' && screenRef.current === 'online_lobby') {
+          setOnlineError('Xona yopildi');
+          setOnlineRoom(null);
+          setOnlineRole('none');
+        }
+      },
+      onTransportChange: (mode) => setOnlineTransport(mode),
+      onHostState: (st) => engineRef.current?.applyRemoteHostState(st),
+      onGuestInput: (inp) => engineRef.current?.applyRemoteGuestInput(inp),
+      onError: (msg) => setOnlineError(msg),
+    });
+    onlineSessionRef.current = sess;
+    return sess;
+  }, [updateSave]);
+
   const handleMatchEnd = useCallback(
     (result: MatchResult) => {
       setLastResult(result);
-      const playerWon = result.winnerSlot === 1;
+      const isOnlineGuest =
+        gameModeRef.current === 'online' && onlineRoleRef.current === 'guest';
+      const playerWon = isOnlineGuest ? result.winnerSlot === 2 : result.winnerSlot === 1;
+
+      if (gameModeRef.current === 'online' && onlineRoleRef.current === 'host') {
+        void onlineSessionRef.current?.finishRoom(result.winnerSlot);
+      }
 
       updateSave((prev) => {
         let nextXp = prev.xp + result.xpEarned;
@@ -146,7 +232,6 @@ export default function App() {
         setTournament((prev) => {
           const matches = prev.matches.map((m) => ({ ...m }));
           const round = prev.currentRound;
-          // Resolve player's match & simulate AI matches in this round
           for (const m of matches) {
             if (m.round !== round || m.winnerId) continue;
             if (
@@ -167,7 +252,6 @@ export default function App() {
             }
           }
 
-          // Advance winners to next round slots
           if (round === 0) {
             const qf = matches.filter((m) => m.round === 0);
             const sf0 = matches.find((m) => m.id === 'sf-0')!;
@@ -222,6 +306,8 @@ export default function App() {
         }, 950);
       },
       onMatchEnd: handleMatchEnd,
+      onHostSyncState: (st) => onlineSessionRef.current?.sendHostState(st),
+      onGuestSendInput: (inp) => onlineSessionRef.current?.sendGuestInput(inp),
     });
     engineRef.current = engine;
 
@@ -237,22 +323,52 @@ export default function App() {
     return () => {
       engine.dispose();
       engineRef.current = null;
+      onlineSessionRef.current?.dispose();
+      onlineSessionRef.current = null;
     };
   }, [handleMatchEnd]);
 
-  // Restore any user-uploaded .glb characters saved in IndexedDB across refreshes
+  // Restore local IndexedDB GLBs first, then auto-sync the shared global GLB from Firestore for every visitor/phone
   useEffect(() => {
     let cancelled = false;
-    hydratePersistedCustomGLBs()
-      .then((restoredCount) => {
-        if (cancelled || restoredCount === 0) return;
-        setGlbVersion((v) => v + 1);
-        const engine = engineRef.current;
-        if (!engine || screenRef.current === 'combat') return;
-        const s = saveRef.current;
-        engine.setShowcaseFighters(s.selectedFighterId, p2FighterIdRef.current, s.equippedOutfitId);
-      })
-      .catch(() => {});
+    (async () => {
+      try {
+        const localCount = await hydratePersistedCustomGLBs();
+        if (!cancelled && localCount > 0) {
+          setGlbVersion((v) => v + 1);
+          const engine = engineRef.current;
+          if (engine && screenRef.current !== 'combat') {
+            const s = saveRef.current;
+            engine.setShowcaseFighters(
+              p1OverrideRef.current ?? s.selectedFighterId,
+              p2FighterIdRef.current,
+              s.equippedOutfitId,
+            );
+          }
+        }
+      } catch {
+        // Ignore IndexedDB hiccup
+      }
+
+      try {
+        const cloudMeta = await syncGlobalModelFromCloud();
+        if (!cancelled && cloudMeta) {
+          setCloudStatus(`Umumiy 3D model faol: ${cloudMeta.name}`);
+          setGlbVersion((v) => v + 1);
+          const engine = engineRef.current;
+          if (engine && screenRef.current !== 'combat') {
+            const s = saveRef.current;
+            engine.setShowcaseFighters(
+              p1OverrideRef.current ?? s.selectedFighterId,
+              p2FighterIdRef.current,
+              s.equippedOutfitId,
+            );
+          }
+        }
+      } catch {
+        // Offline or network hiccup
+      }
+    })();
     return () => {
       cancelled = true;
     };
@@ -262,9 +378,16 @@ export default function App() {
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine) return;
-    if (screen === 'title' || screen === 'mode' || screen === 'tournament' || screen === 'profile') {
+    const showcaseP1 = p1OverrideId ?? save.selectedFighterId;
+    if (
+      screen === 'title' ||
+      screen === 'mode' ||
+      screen === 'online_lobby' ||
+      screen === 'tournament' ||
+      screen === 'profile'
+    ) {
       engine.setArena(save.selectedArenaId);
-      engine.setShowcaseFighters(save.selectedFighterId, p2FighterId, save.equippedOutfitId);
+      engine.setShowcaseFighters(showcaseP1, p2FighterId, save.equippedOutfitId);
       engine.setCameraMode('title');
     } else if (screen === 'fighters') {
       engine.setShowcaseFighters(save.selectedFighterId, p2FighterId, save.equippedOutfitId);
@@ -274,12 +397,12 @@ export default function App() {
       engine.setCameraMode('arena_preview');
     } else if (screen === 'vs') {
       engine.setArena(save.selectedArenaId);
-      engine.setShowcaseFighters(save.selectedFighterId, p2FighterId, save.equippedOutfitId);
+      engine.setShowcaseFighters(showcaseP1, p2FighterId, save.equippedOutfitId);
       engine.setCameraMode('vs');
     } else if (screen === 'result') {
       engine.setCameraMode('result');
     }
-  }, [screen, save.selectedFighterId, save.selectedArenaId, save.equippedOutfitId, p2FighterId]);
+  }, [screen, save.selectedFighterId, save.selectedArenaId, save.equippedOutfitId, p1OverrideId, p2FighterId]);
 
   // Global keyboard shortcuts (Esc to pause/step back cleanly)
   useEffect(() => {
@@ -292,6 +415,9 @@ export default function App() {
           setScreen('fighters');
         } else if (cur === 'fighters') {
           setScreen(fighterBackScreenRef.current);
+        } else if (cur === 'online_lobby') {
+          void cleanupOnlineSession();
+          setScreen('mode');
         } else if (cur !== 'title' && cur !== 'vs') {
           setScreen('title');
         }
@@ -299,7 +425,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [cleanupOnlineSession]);
 
   const startCombatMatch = useCallback(() => {
     const engine = engineRef.current;
@@ -308,13 +434,14 @@ export default function App() {
     soundEngine.preloadToasty();
     setMatchRunId((id) => id + 1);
     engine.startMatch({
-      p1Id: s.selectedFighterId,
+      p1Id: p1OverrideRef.current ?? s.selectedFighterId,
       p2Id: p2FighterId,
       equippedOutfitId: s.equippedOutfitId,
       arenaId: s.selectedArenaId,
       gameMode: gameModeRef.current,
       difficulty: s.settings.difficulty,
       roundSeconds: s.settings.roundSeconds,
+      onlineRole: onlineRoleRef.current,
     });
     setScreen('combat');
   }, [p2FighterId]);
@@ -327,6 +454,45 @@ export default function App() {
         soundEnabled: !prev.settings.soundEnabled,
       },
     }));
+  };
+
+  const handleSignInGoogle = async () => {
+    setAuthBusy(true);
+    setOnlineError(null);
+    try {
+      const user = await signInWithGoogle();
+      setFirebaseUser(user);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google kirish bekor qilindi';
+      setOnlineError(msg);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handlePublishSavedGlobalToCloud = async () => {
+    const rec = await getPersistedGLB(GLOBAL_GLB_KEY);
+    if (!rec) return;
+    if (!auth.currentUser) {
+      await handleSignInGoogle();
+    }
+    if (!auth.currentUser) return;
+    setCloudProgress(0);
+    setCloudStatus('Bulutga yuklanmoqda...');
+    try {
+      const meta = await publishGlobalGLBToCloud({
+        name: rec.name,
+        sourceType: rec.sourceType,
+        buffer: rec.buffer,
+        url: rec.url,
+        onProgress: (pct) => setCloudProgress(pct),
+      });
+      setCloudStatus(`Hamma telefonga ulashildi (${meta.name})`);
+    } catch (err) {
+      setCloudStatus(err instanceof Error ? err.message : 'Bulutga yuklashda xato');
+    } finally {
+      setCloudProgress(null);
+    }
   };
 
   const handleUnlockFighter = (fighterId: string) => {
@@ -393,6 +559,8 @@ export default function App() {
     }
   };
 
+  const localCombatSlot: 1 | 2 = gameMode === 'online' && onlineRole === 'guest' ? 2 : 1;
+
   return (
     <main className="relative w-full h-[100dvh] overflow-hidden bg-[#080c16]">
       {/* Isolated Persistent 3D WebGL Viewport */}
@@ -428,13 +596,115 @@ export default function App() {
             if (mode === 'tournament') {
               setTournament(buildInitialTournament(save.selectedFighterId));
               setScreen('tournament');
+            } else if (mode === 'online') {
+              setOnlineError(null);
+              setScreen('online_lobby');
             } else {
-              // Pick a distinct opponent automatically for AI mode
               const alt = FIGHTERS.find((f) => f.id !== save.selectedFighterId)?.id ?? 'bolat';
               setP2FighterId(alt);
               setFighterBackScreen('mode');
               setScreen('fighters');
             }
+          }}
+        />
+      )}
+
+      {screen === 'online_lobby' && (
+        <OnlineLobbyScreen
+          coins={save.coins}
+          gems={save.gems}
+          soundEnabled={save.settings.soundEnabled}
+          firebaseUser={firebaseUser}
+          authBusy={authBusy}
+          selectedFighterId={save.selectedFighterId}
+          selectedArenaId={save.selectedArenaId}
+          unlockedFighterIds={save.unlockedFighterIds}
+          role={onlineRole}
+          room={onlineRoom}
+          transport={onlineTransport}
+          busy={onlineBusy}
+          errorMsg={onlineError}
+          onToggleSound={handleToggleSound}
+          onBack={() => setScreen('mode')}
+          onSignInGoogle={() => void handleSignInGoogle()}
+          onSignOut={() => {
+            void cleanupOnlineSession();
+            void signOutUser();
+          }}
+          onCreateRoom={async (fighterId, arenaId) => {
+            setOnlineBusy(true);
+            setOnlineError(null);
+            try {
+              const sess = ensureOnlineSession();
+              setOnlineRole('host');
+              const room = await sess.createRoom({
+                hostName: firebaseUser?.displayName || save.playerName || 'Mezbon',
+                hostFighterId: fighterId,
+                arenaId,
+                roundSeconds: save.settings.roundSeconds,
+              });
+              setOnlineRoom(room);
+            } catch (err) {
+              setOnlineRole('none');
+              setOnlineError(err instanceof Error ? err.message : 'Xona yaratishda xato');
+            } finally {
+              setOnlineBusy(false);
+            }
+          }}
+          onJoinRoom={async (code, fighterId) => {
+            setOnlineBusy(true);
+            setOnlineError(null);
+            try {
+              const sess = ensureOnlineSession();
+              setOnlineRole('guest');
+              const room = await sess.joinRoom({
+                roomCode: code,
+                guestName: firebaseUser?.displayName || save.playerName || 'Mehmon',
+                guestFighterId: fighterId,
+              });
+              setOnlineRoom(room);
+            } catch (err) {
+              setOnlineRole('none');
+              setOnlineError(err instanceof Error ? err.message : 'Xonaga kirishda xato');
+            } finally {
+              setOnlineBusy(false);
+            }
+          }}
+          onSelectFighter={(fighterId) => {
+            updateSave((prev) => ({ ...prev, selectedFighterId: fighterId }));
+            if (onlineRoom) {
+              if (onlineRole === 'host') {
+                void onlineSessionRef.current?.updateHostSettings({ hostFighterId: fighterId });
+              } else if (onlineRole === 'guest') {
+                void onlineSessionRef.current?.updateGuestFighter(fighterId);
+              }
+            }
+          }}
+          onSelectArena={(arenaId) => {
+            updateSave((prev) => ({ ...prev, selectedArenaId: arenaId }));
+            engineRef.current?.setArena(arenaId);
+            if (onlineRoom && onlineRole === 'host') {
+              void onlineSessionRef.current?.updateHostSettings({ arenaId });
+            }
+          }}
+          onStartMatch={async () => {
+            if (!onlineRoom) return;
+            setOnlineBusy(true);
+            setOnlineError(null);
+            try {
+              await onlineSessionRef.current?.startMatchAsHost({
+                hostFighterId: save.selectedFighterId,
+                arenaId: save.selectedArenaId,
+                roundSeconds: save.settings.roundSeconds,
+              });
+            } catch (err) {
+              setOnlineError(err instanceof Error ? err.message : 'Bellashuvni boshlashda xato');
+            } finally {
+              setOnlineBusy(false);
+            }
+          }}
+          onLeaveRoom={() => {
+            void cleanupOnlineSession();
           }}
         />
       )}
@@ -449,6 +719,9 @@ export default function App() {
           p2FighterId={p2FighterId}
           unlockedFighterIds={save.unlockedFighterIds}
           glbVersion={glbVersion}
+          cloudSignedIn={Boolean(firebaseUser)}
+          cloudStatus={cloudStatus}
+          cloudProgress={cloudProgress}
           onToggleSound={handleToggleSound}
           onBack={() => setScreen(fighterBackScreen)}
           onPreviewFighter={(id) => {
@@ -470,6 +743,32 @@ export default function App() {
             });
             setGlbVersion((v) => v + 1);
             engineRef.current?.setShowcaseFighters(fighterId, p2FighterId, save.equippedOutfitId);
+
+            if (applyAll) {
+              if (auth.currentUser) {
+                setCloudProgress(0);
+                setCloudStatus('Hamma qurilmaga yuklanmoqda...');
+                try {
+                  const meta = await publishGlobalGLBToCloud({
+                    name: template.name,
+                    sourceType: 'file',
+                    buffer,
+                    onProgress: (pct) => setCloudProgress(pct),
+                  });
+                  setCloudStatus(`Hamma telefonda faol: ${meta.name}`);
+                } catch (err) {
+                  setCloudStatus(
+                    err instanceof Error
+                      ? err.message
+                      : 'Bu qurilmada saqlandi (bulutga chiqarishda xato)',
+                  );
+                } finally {
+                  setCloudProgress(null);
+                }
+              } else {
+                setCloudStatus('Bu qurilmada saqlandi. Hamma telefonga ulashish uchun pastdagi tugmani bosing.');
+              }
+            }
           }}
           onImportGLBUrl={async (fighterId, applyAll, url) => {
             const slotKey = applyAll ? GLOBAL_GLB_KEY : fighterId;
@@ -483,7 +782,32 @@ export default function App() {
             });
             setGlbVersion((v) => v + 1);
             engineRef.current?.setShowcaseFighters(fighterId, p2FighterId, save.equippedOutfitId);
+
+            if (applyAll) {
+              if (auth.currentUser) {
+                setCloudProgress(0);
+                setCloudStatus('Bulutga ulashilmoqda...');
+                try {
+                  const meta = await publishGlobalGLBToCloud({
+                    name: template.name,
+                    sourceType: 'url',
+                    url,
+                    onProgress: (pct) => setCloudProgress(pct),
+                  });
+                  setCloudStatus(`Hamma telefonda faol: ${meta.name}`);
+                } catch (err) {
+                  setCloudStatus(
+                    err instanceof Error ? err.message : 'Bu qurilmada saqlandi',
+                  );
+                } finally {
+                  setCloudProgress(null);
+                }
+              } else {
+                setCloudStatus('Bu qurilmada saqlandi. Hamma telefonga ulashish uchun pastdagi tugmani bosing.');
+              }
+            }
           }}
+          onPublishGlobalCloud={handlePublishSavedGlobalToCloud}
           onResetGLB={(fighterId, clearGlobal) => {
             clearCustomGLBCharacter(fighterId);
             void deletePersistedGLB(fighterId);
@@ -502,7 +826,6 @@ export default function App() {
               if (save.unlockedFighterIds.includes(id)) {
                 updateSave((prev) => ({ ...prev, selectedFighterId: id }));
               } else {
-                // Preview locked fighter on pedestal
                 engineRef.current?.setShowcaseFighters(id, p2FighterId, save.equippedOutfitId);
               }
             } else if (save.unlockedFighterIds.includes(id)) {
@@ -539,7 +862,7 @@ export default function App() {
 
       {screen === 'vs' && (
         <VsScreen
-          p1Id={save.selectedFighterId}
+          p1Id={p1OverrideId ?? save.selectedFighterId}
           p2Id={p2FighterId}
           arenaId={save.selectedArenaId}
           onStartCombat={startCombatMatch}
@@ -551,16 +874,22 @@ export default function App() {
           snapshot={snapshot}
           callouts={callouts}
           gameMode={gameMode}
+          onlineRole={onlineRole}
           matchRunId={matchRunId}
-          onAction={(action: CombatActionType) => engineRef.current?.triggerPlayerAction(1, action)}
+          onAction={(action: CombatActionType) =>
+            engineRef.current?.triggerPlayerAction(localCombatSlot, action)
+          }
           onTechnique={(techId: WrestlingTechniqueId) =>
-            engineRef.current?.triggerWrestlingTechnique(1, techId)
+            engineRef.current?.triggerWrestlingTechnique(localCombatSlot, techId)
           }
           onJoystick={(x, y) => engineRef.current?.setVirtualJoystick(x, y)}
           onTogglePause={() => engineRef.current?.togglePaused()}
           onRestart={startCombatMatch}
           onExitToMenu={() => {
             engineRef.current?.setPaused(false);
+            if (gameMode === 'online') {
+              void cleanupOnlineSession();
+            }
             setScreen('title');
           }}
         />
@@ -583,9 +912,22 @@ export default function App() {
         <ResultScreen
           result={lastResult}
           gameMode={gameMode}
-          onRematch={() => setScreen('vs')}
+          onlineRole={onlineRole}
+          onRematch={() => {
+            if (gameMode === 'online') {
+              void cleanupOnlineSession();
+              setScreen('online_lobby');
+            } else {
+              setScreen('vs');
+            }
+          }}
           onContinueTournament={() => setScreen('tournament')}
-          onMainMenu={() => setScreen('title')}
+          onMainMenu={() => {
+            if (gameMode === 'online') {
+              void cleanupOnlineSession();
+            }
+            setScreen('title');
+          }}
         />
       )}
 

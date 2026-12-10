@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bot, Trophy, Users } from 'lucide-react';
+import { Bot, Globe, Trophy, Users } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { GameMode } from '../types/game';
 import { TopBar } from './TopBar';
@@ -38,6 +38,14 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
       accent: 'from-blue-900/60 to-slate-900/90',
     },
     {
+      id: 'online',
+      title: 'Onlayn o‘yin',
+      subtitle: '6 xonali kod bilan',
+      detail: 'Do‘stingiz bilan ikki telefondan jonli 1v1 bellashuv.',
+      icon: <Globe className="w-14 h-14 text-sky-300" />,
+      accent: 'from-sky-900/60 to-slate-900/90',
+    },
+    {
       id: 'local2p',
       title: 'Ikki o‘yinchi',
       subtitle: '2P Lokal Bellashuv',
@@ -67,7 +75,7 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
       />
 
       <div className="flex-1 overflow-y-auto touch-pan-y flex items-center justify-center pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
-        <div className="w-full max-w-4xl grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 md:gap-6">
+        <div className="w-full max-w-5xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-5">
           {modes.map((m, idx) => (
             <button
               key={m.id}

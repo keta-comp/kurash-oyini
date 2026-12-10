@@ -13,6 +13,9 @@ import {
   GameMode,
   InspectorViewMode,
   MatchResult,
+  OnlineCombatState,
+  OnlineGuestInput,
+  OnlineRole,
   WrestlingTechniqueConfig,
   WrestlingTechniqueId,
 } from '../types/game';
@@ -99,6 +102,15 @@ export interface CombatCallbacks {
   onSnapshot: (snap: CombatSnapshot) => void;
   onCallout: (callout: CombatCallout) => void;
   onMatchEnd: (result: MatchResult) => void;
+  onHostSyncState?: (state: Omit<OnlineCombatState, 'seq'>) => void;
+  onGuestSendInput?: (input: {
+    moveX: number;
+    moveZ: number;
+    action: CombatActionType | '';
+    techniqueId: WrestlingTechniqueId | '';
+    actionSeq: number;
+    immediate?: boolean;
+  }) => void;
 }
 
 // Pre-allocated math helpers (zero GC in loop)
@@ -166,8 +178,40 @@ export class KuresEngine {
 
   private cameraMode: EngineCameraMode = 'title';
   private gameMode: GameMode = 'ai';
+  private onlineRole: OnlineRole = 'none';
   private difficulty: Difficulty = 'medium';
   private roundSeconds = 120;
+
+  // Online multiplayer sync state
+  private remoteMoveVec = { x: 0, z: 0 };
+  private lastRemoteActionSeq = 0;
+  private guestSelectedTechniqueId: WrestlingTechniqueId = 'belidan_oshirish';
+  private guestInputActionSeq = 0;
+  private lastGuestInputPush = 0;
+  private lastHostSyncPush = 0;
+  private onlineLastSentMove = { x: 0, z: 0 };
+  private onlineEventSeq = 0;
+  private lastOnlineEvent = {
+    seq: 0,
+    kind: '',
+    text: '',
+    sub: '',
+    color: '',
+    x: 0,
+    z: 0,
+  };
+  private lastGuestHandledEventSeq = 0;
+  private guestMatchEnded = false;
+  private onlineGuestTarget: {
+    p1X: number;
+    p1Y: number;
+    p1Z: number;
+    p1Yaw: number;
+    p2X: number;
+    p2Y: number;
+    p2Z: number;
+    p2Yaw: number;
+  } | null = null;
 
   // Model Sheet Inspector state
   private inspectorView: InspectorViewMode = 'free';
@@ -423,14 +467,16 @@ export class KuresEngine {
       return;
     }
 
-    // Player 1 edge-triggered combat actions
-    if (code === 'KeyJ' || code === 'KeyF') this.triggerPlayerAction(1, 'zarba');
-    else if (code === 'KeyK' || code === 'KeyG') this.triggerPlayerAction(1, 'ushlash');
-    else if (code === 'KeyL' || code === 'KeyH') this.triggerPlayerAction(1, 'tepish');
-    else if (code === 'KeyU' || code === 'KeyR') this.triggerPlayerAction(1, 'usul');
+    const localSlot: 1 | 2 = this.onlineRole === 'guest' ? 2 : 1;
+
+    // Local player edge-triggered combat actions
+    if (code === 'KeyJ' || code === 'KeyF') this.triggerPlayerAction(localSlot, 'zarba');
+    else if (code === 'KeyK' || code === 'KeyG') this.triggerPlayerAction(localSlot, 'ushlash');
+    else if (code === 'KeyL' || code === 'KeyH') this.triggerPlayerAction(localSlot, 'tepish');
+    else if (code === 'KeyU' || code === 'KeyR') this.triggerPlayerAction(localSlot, 'usul');
     else if (code === 'Space') {
       e.preventDefault();
-      this.triggerPlayerAction(1, 'qochish');
+      this.triggerPlayerAction(localSlot, 'qochish');
     }
 
     // Number keys 1..8 select & execute the 8 wrestling techniques
@@ -445,7 +491,7 @@ export class KuresEngine {
       Digit8: 'muvozanatdan_chiqarish',
     };
     if (numMap[code]) {
-      this.triggerWrestlingTechnique(1, numMap[code]);
+      this.triggerWrestlingTechnique(localSlot, numMap[code]);
     }
 
     // Player 2 in local2p mode
@@ -465,6 +511,197 @@ export class KuresEngine {
   public setVirtualJoystick(x: number, y: number): void {
     this.joyVec.x = Math.max(-1, Math.min(1, x));
     this.joyVec.y = Math.max(-1, Math.min(1, y));
+  }
+
+  public applyRemoteGuestInput(input: OnlineGuestInput): void {
+    if (this.onlineRole !== 'host' || this.cameraMode !== 'combat') return;
+    this.remoteMoveVec.x = THREE.MathUtils.clamp(Number(input.moveX) || 0, -1, 1);
+    this.remoteMoveVec.z = THREE.MathUtils.clamp(Number(input.moveZ) || 0, -1, 1);
+    if (input.actionSeq > this.lastRemoteActionSeq) {
+      this.lastRemoteActionSeq = input.actionSeq;
+      if (input.techniqueId) {
+        this.guestSelectedTechniqueId = input.techniqueId;
+        this.triggerWrestlingTechnique(2, input.techniqueId);
+      } else if (input.action) {
+        this.triggerPlayerAction(2, input.action);
+      }
+    }
+  }
+
+  public applyRemoteHostState(st: OnlineCombatState): void {
+    if (this.onlineRole !== 'guest' || !this.p1 || !this.p2 || this.cameraMode !== 'combat') return;
+
+    this.round = st.round;
+    this.maxRounds = st.maxRounds;
+    this.timeRemaining = st.timeRemaining;
+    this.phase = st.phase;
+    this.bannerText = st.bannerText;
+    this.selectedTechniqueId = this.selectedTechniqueId || st.selectedTech;
+    this.totalStrikesLanded = st.strikesLanded;
+    this.totalGrapplesLanded = st.grapplesLanded;
+    this.totalThrowsLanded = st.throwsLanded;
+
+    this.onlineGuestTarget = {
+      p1X: st.p1X,
+      p1Y: st.p1Y,
+      p1Z: st.p1Z,
+      p1Yaw: st.p1Yaw,
+      p2X: st.p2X,
+      p2Y: st.p2Y,
+      p2Z: st.p2Z,
+      p2Yaw: st.p2Yaw,
+    };
+
+    const syncActor = (
+      actor: ActorState,
+      hp: number,
+      maxHp: number,
+      stam: number,
+      bal: number,
+      usul: number,
+      score: number,
+      roundsWon: number,
+      flash: number,
+      action: CombatActionType,
+    ) => {
+      actor.hp = hp;
+      actor.maxHp = maxHp;
+      actor.stamina = stam;
+      actor.balance = bal;
+      actor.usul = usul;
+      actor.score = score;
+      actor.roundsWon = roundsWon;
+      actor.hitFlash = flash;
+      actor.rig.setHitFlash(flash);
+      if (actor.action !== action) {
+        actor.action = action;
+        const oneShot =
+          action !== 'idle' &&
+          action !== 'move' &&
+          action !== 'run' &&
+          action !== 'grappling' &&
+          action !== 'left_hand_grip' &&
+          action !== 'right_hand_grip' &&
+          action !== 'grounded' &&
+          action !== 'victory' &&
+          action !== 'defeat';
+        actor.rig.playAction(action, { forceRestart: oneShot });
+      }
+    };
+
+    syncActor(
+      this.p1,
+      st.p1Hp,
+      st.p1MaxHp,
+      st.p1Stam,
+      st.p1Bal,
+      st.p1Usul,
+      st.p1Score,
+      st.p1Rounds,
+      st.p1Flash,
+      st.p1Action,
+    );
+    syncActor(
+      this.p2,
+      st.p2Hp,
+      st.p2MaxHp,
+      st.p2Stam,
+      st.p2Bal,
+      st.p2Usul,
+      st.p2Score,
+      st.p2Rounds,
+      st.p2Flash,
+      st.p2Action,
+    );
+
+    if (st.gActive) {
+      this.grapple = {
+        initiatorSlot: st.gInit,
+        gripSide: st.gSide,
+        timer: st.gTime,
+        maxDuration: st.gMaxTime || 3.6,
+        aiDecideTimer: 1,
+        aiCounterAttempted: true,
+        activeThrow: st.gThrow && st.gTech
+          ? {
+              attackerSlot: st.gInit,
+              defenderSlot: st.gInit === 1 ? 2 : 1,
+              technique: getTechniqueById(st.gTech),
+              elapsed: 0.2,
+              duration: 1.0,
+              startAttackerX: st.p1X,
+              startAttackerZ: st.p1Z,
+              startDefenderX: st.p2X,
+              startDefenderZ: st.p2Z,
+              anchorYaw: st.p1Yaw,
+              committed: st.gCounterSlot === null,
+              impacted: false,
+            }
+          : null,
+      };
+    } else {
+      this.grapple = null;
+    }
+
+    if (st.lastEventSeq > this.lastGuestHandledEventSeq) {
+      this.lastGuestHandledEventSeq = st.lastEventSeq;
+      if (st.lastEventText) {
+        this.emitCalloutWorld(
+          st.lastEventX,
+          1.9,
+          st.lastEventZ,
+          st.lastEventText,
+          st.lastEventColor || '#facc15',
+          st.lastEventSub || undefined,
+          false,
+        );
+      }
+      if (st.lastEventKind === 'slam') {
+        soundEngine.playMatSlam();
+        this.triggerImpactRing(st.lastEventX, st.lastEventZ, '#facc15');
+        this.spawnBurst(st.lastEventX, 0.2, st.lastEventZ, 14, true);
+        this.shakeIntensity = 0.16;
+      } else if (st.lastEventKind === 'strike') {
+        soundEngine.playImpact(false);
+        this.spawnBurst(st.lastEventX, 1.05, st.lastEventZ, 7, false);
+      } else if (st.lastEventKind === 'kick') {
+        soundEngine.playImpact(true);
+        this.spawnBurst(st.lastEventX, 1.05, st.lastEventZ, 12, true);
+        this.shakeIntensity = 0.14;
+      } else if (st.lastEventKind === 'grapple') {
+        soundEngine.playGripLock();
+      } else if (st.lastEventKind === 'counter' || st.lastEventKind === 'break') {
+        soundEngine.playCounterClang();
+      } else if (st.lastEventKind === 'gong') {
+        soundEngine.playRoundGong();
+      } else if (st.lastEventKind === 'victory') {
+        soundEngine.playVictoryFanfare();
+      }
+    }
+
+    if (st.phase === 'match_end' && st.winnerSlot && !this.guestMatchEnded) {
+      this.guestMatchEnded = true;
+      this.lastWinnerSlot = st.winnerSlot;
+      const winner = st.winnerSlot === 1 ? this.p1 : this.p2;
+      const loser = st.winnerSlot === 1 ? this.p2 : this.p1;
+      const guestWon = st.winnerSlot === 2;
+      this.callbacks.onMatchEnd({
+        winnerSlot: st.winnerSlot,
+        winnerId: winner.config.id,
+        loserId: loser.config.id,
+        p1Rounds: st.p1Rounds,
+        p2Rounds: st.p2Rounds,
+        durationSeconds: Math.max(1, Math.round(this.matchElapsed)),
+        strikesLanded: st.strikesLanded,
+        grapplesLanded: st.grapplesLanded,
+        throwsLanded: st.throwsLanded,
+        coinsEarned: guestWon ? 450 + st.throwsLanded * 45 : 130,
+        gemsEarned: guestWon ? 15 : 3,
+        xpEarned: guestWon ? 320 + st.throwsLanded * 20 : 115,
+      });
+    }
+
+    this.pushHudSnapshot(true);
   }
 
   public setArena(arenaId: ArenaId): void {
@@ -671,11 +908,23 @@ export class KuresEngine {
     gameMode: GameMode;
     difficulty: Difficulty;
     roundSeconds: number;
+    onlineRole?: OnlineRole;
   }): void {
     this.setArena(params.arenaId);
     this.gameMode = params.gameMode;
+    this.onlineRole = params.gameMode === 'online' ? (params.onlineRole ?? 'host') : 'none';
     this.difficulty = params.difficulty;
     this.roundSeconds = params.roundSeconds;
+
+    this.remoteMoveVec = { x: 0, z: 0 };
+    this.lastRemoteActionSeq = 0;
+    this.guestSelectedTechniqueId = 'belidan_oshirish';
+    this.guestInputActionSeq = 0;
+    this.lastGuestHandledEventSeq = 0;
+    this.guestMatchEnded = false;
+    this.onlineGuestTarget = null;
+    this.onlineEventSeq = 0;
+    this.lastOnlineEvent = { seq: 0, kind: '', text: '', sub: '', color: '', x: 0, z: 0 };
 
     this.setShowcaseFighters(params.p1Id, params.p2Id, params.equippedOutfitId);
     this.cameraMode = 'combat';
@@ -701,6 +950,9 @@ export class KuresEngine {
     }
 
     this.pushHudSnapshot(true);
+    if (this.onlineRole === 'host') {
+      this.emitHostSyncSnapshot(true);
+    }
   }
 
   private resetRoundPositions(): void {
@@ -764,6 +1016,21 @@ export class KuresEngine {
 
   public triggerPlayerAction(slot: 1 | 2, action: CombatActionType): void {
     if (this.cameraMode !== 'combat' || this.paused || this.phase !== 'fighting') return;
+
+    if (this.onlineRole === 'guest') {
+      const mv = this.readP1Input();
+      this.guestInputActionSeq += 1;
+      this.callbacks.onGuestSendInput?.({
+        moveX: mv.x,
+        moveZ: mv.z,
+        action,
+        techniqueId: '',
+        actionSeq: this.guestInputActionSeq,
+        immediate: true,
+      });
+      return;
+    }
+
     const actor = slot === 1 ? this.p1 : this.p2;
     const opponent = slot === 1 ? this.p2 : this.p1;
     if (!actor || !opponent) return;
@@ -801,7 +1068,7 @@ export class KuresEngine {
         return;
       }
       if (action === 'usul') {
-        const chosen = slot === 1 ? this.selectedTechniqueId : 'belidan_oshirish';
+        const chosen = slot === 1 ? this.selectedTechniqueId : this.guestSelectedTechniqueId;
         this.triggerWrestlingTechnique(slot, chosen);
         return;
       }
@@ -832,7 +1099,7 @@ export class KuresEngine {
         return;
       }
       if (dist <= 1.15 && dot >= 0.5) {
-        const chosen = slot === 1 ? this.selectedTechniqueId : 'belidan_oshirish';
+        const chosen = slot === 1 ? this.selectedTechniqueId : this.guestSelectedTechniqueId;
         this.enterGrapple(actor, opponent, false);
         if (this.grapple) {
           actor.usul = Math.max(0, actor.usul - 35);
@@ -853,11 +1120,29 @@ export class KuresEngine {
 
   public triggerWrestlingTechnique(slot: 1 | 2, techniqueId: WrestlingTechniqueId): boolean {
     if (this.cameraMode !== 'combat' || this.paused || this.phase !== 'fighting') return false;
+
+    if (this.onlineRole === 'guest') {
+      this.selectedTechniqueId = techniqueId;
+      const mv = this.readP1Input();
+      this.guestInputActionSeq += 1;
+      this.callbacks.onGuestSendInput?.({
+        moveX: mv.x,
+        moveZ: mv.z,
+        action: 'usul',
+        techniqueId,
+        actionSeq: this.guestInputActionSeq,
+        immediate: true,
+      });
+      this.pushHudSnapshot(true);
+      return true;
+    }
+
     const attacker = slot === 1 ? this.p1 : this.p2;
     const defender = slot === 1 ? this.p2 : this.p1;
     if (!attacker || !defender) return false;
 
     if (slot === 1) this.selectedTechniqueId = techniqueId;
+    else this.guestSelectedTechniqueId = techniqueId;
     const tech = getTechniqueById(techniqueId);
 
     // If inside an active throw counter window as defender, pressing a technique triggers counter reversal!
@@ -1116,7 +1401,18 @@ export class KuresEngine {
     this.impactRingTimer = 0.42;
   }
 
-  private emitCalloutWorld(x: number, y: number, z: number, text: string, color: string, subtext?: string): void {
+  private emitCalloutWorld(
+    x: number,
+    y: number,
+    z: number,
+    text: string,
+    color: string,
+    subtext?: string,
+    recordForOnline = true,
+  ): void {
+    if (recordForOnline && this.onlineRole === 'host') {
+      this.recordOnlineEvent('callout', text, subtext ?? '', color, x, z);
+    }
     _projVec.set(x, y, z).project(this.camera);
     const xPct = Math.max(18, Math.min(82, (_projVec.x * 0.5 + 0.5) * 100));
     const yPct = Math.max(18, Math.min(72, (-_projVec.y * 0.5 + 0.5) * 100));
@@ -1128,6 +1424,26 @@ export class KuresEngine {
       xPercent: xPct,
       yPercent: yPct,
     });
+  }
+
+  private recordOnlineEvent(
+    kind: string,
+    text: string,
+    sub: string,
+    color: string,
+    x: number,
+    z: number,
+  ): void {
+    this.onlineEventSeq += 1;
+    this.lastOnlineEvent = {
+      seq: this.onlineEventSeq,
+      kind,
+      text,
+      sub,
+      color,
+      x: Number(x.toFixed(2)),
+      z: Number(z.toFixed(2)),
+    };
   }
 
   private updateParticles(dt: number): void {
@@ -1166,7 +1482,7 @@ export class KuresEngine {
     this.lastTimestamp = now;
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
 
-    if (!this.paused) {
+    if (!this.paused || this.gameMode === 'online') {
       this.elapsedTime += dt;
       if (this.arenaHandle) {
         this.arenaHandle.update(this.elapsedTime);
@@ -1260,8 +1576,137 @@ export class KuresEngine {
     }
   }
 
+  private emitHostSyncSnapshot(force = false): void {
+    if (this.onlineRole !== 'host' || !this.p1 || !this.p2 || !this.callbacks.onHostSyncState) return;
+    if (!force && this.elapsedTime - this.lastHostSyncPush < 0.04) return;
+    this.lastHostSyncPush = this.elapsedTime;
+
+    const g = this.grapple;
+    const th = g?.activeThrow ?? null;
+    const inCounterWindow =
+      th && !th.committed && th.elapsed / th.duration <= th.technique.counterWindowEnd;
+
+    this.callbacks.onHostSyncState({
+      round: this.round,
+      maxRounds: this.maxRounds,
+      timeRemaining: Math.ceil(this.timeRemaining),
+      phase: this.phase,
+      bannerText: this.bannerText,
+      p1X: Number(this.p1.x.toFixed(3)),
+      p1Y: Number(this.p1.y.toFixed(3)),
+      p1Z: Number(this.p1.z.toFixed(3)),
+      p1Yaw: Number(this.p1.yaw.toFixed(3)),
+      p1Action: this.p1.action,
+      p1Hp: Math.ceil(this.p1.hp),
+      p1MaxHp: this.p1.maxHp,
+      p1Stam: Math.round(this.p1.stamina),
+      p1Bal: Math.round(this.p1.balance),
+      p1Usul: Math.round(this.p1.usul),
+      p1Score: this.p1.score,
+      p1Rounds: this.p1.roundsWon,
+      p1Flash: Number(this.p1.hitFlash.toFixed(2)),
+      p2X: Number(this.p2.x.toFixed(3)),
+      p2Y: Number(this.p2.y.toFixed(3)),
+      p2Z: Number(this.p2.z.toFixed(3)),
+      p2Yaw: Number(this.p2.yaw.toFixed(3)),
+      p2Action: this.p2.action,
+      p2Hp: Math.ceil(this.p2.hp),
+      p2MaxHp: this.p2.maxHp,
+      p2Stam: Math.round(this.p2.stamina),
+      p2Bal: Math.round(this.p2.balance),
+      p2Usul: Math.round(this.p2.usul),
+      p2Score: this.p2.score,
+      p2Rounds: this.p2.roundsWon,
+      p2Flash: Number(this.p2.hitFlash.toFixed(2)),
+      gActive: Boolean(g),
+      gInit: g ? g.initiatorSlot : 1,
+      gSide: g ? g.gripSide : 'right',
+      gTime: g ? Math.max(0, Number(g.timer.toFixed(1))) : 0,
+      gMaxTime: g ? g.maxDuration : 3.6,
+      gThrow: Boolean(th),
+      gTech: th ? th.technique.id : null,
+      gCounterSlot: inCounterWindow ? th!.defenderSlot : null,
+      gCounterTime: inCounterWindow
+        ? Math.max(0, Number((th!.duration * th!.technique.counterWindowEnd - th!.elapsed).toFixed(2)))
+        : 0,
+      selectedTech: this.selectedTechniqueId,
+      lastEventSeq: this.lastOnlineEvent.seq,
+      lastEventKind: this.lastOnlineEvent.kind,
+      lastEventText: this.lastOnlineEvent.text,
+      lastEventSub: this.lastOnlineEvent.sub,
+      lastEventColor: this.lastOnlineEvent.color,
+      lastEventX: this.lastOnlineEvent.x,
+      lastEventZ: this.lastOnlineEvent.z,
+      winnerSlot: this.phase === 'match_end' ? this.lastWinnerSlot : null,
+      strikesLanded: this.totalStrikesLanded,
+      grapplesLanded: this.totalGrapplesLanded,
+      throwsLanded: this.totalThrowsLanded,
+    });
+  }
+
+  private updateOnlineGuest(dt: number): void {
+    if (!this.p1 || !this.p2) return;
+    if (this.phase === 'fighting') {
+      this.matchElapsed += dt;
+      const mv = this.readP1Input();
+      const movedChanged =
+        Math.hypot(mv.x - this.onlineLastSentMove.x, mv.z - this.onlineLastSentMove.z) > 0.08 ||
+        ((mv.x === 0 && mv.z === 0) !== (this.onlineLastSentMove.x === 0 && this.onlineLastSentMove.z === 0));
+
+      if (movedChanged || this.elapsedTime - this.lastGuestInputPush >= 0.035) {
+        this.lastGuestInputPush = this.elapsedTime;
+        this.onlineLastSentMove = { x: mv.x, z: mv.z };
+        this.callbacks.onGuestSendInput?.({
+          moveX: mv.x,
+          moveZ: mv.z,
+          action: '',
+          techniqueId: '',
+          actionSeq: this.guestInputActionSeq,
+        });
+      }
+    }
+
+    if (this.onlineGuestTarget) {
+      const k = 1 - Math.exp(-22 * dt);
+      const t = this.onlineGuestTarget;
+      this.p1.x = THREE.MathUtils.lerp(this.p1.x, t.p1X, k);
+      this.p1.y = THREE.MathUtils.lerp(this.p1.y, t.p1Y, k);
+      this.p1.z = THREE.MathUtils.lerp(this.p1.z, t.p1Z, k);
+      let dYaw1 = t.p1Yaw - this.p1.yaw;
+      while (dYaw1 > Math.PI) dYaw1 -= Math.PI * 2;
+      while (dYaw1 < -Math.PI) dYaw1 += Math.PI * 2;
+      this.p1.yaw += dYaw1 * k;
+
+      this.p2.x = THREE.MathUtils.lerp(this.p2.x, t.p2X, k);
+      this.p2.y = THREE.MathUtils.lerp(this.p2.y, t.p2Y, k);
+      this.p2.z = THREE.MathUtils.lerp(this.p2.z, t.p2Z, k);
+      let dYaw2 = t.p2Yaw - this.p2.yaw;
+      while (dYaw2 > Math.PI) dYaw2 -= Math.PI * 2;
+      while (dYaw2 < -Math.PI) dYaw2 += Math.PI * 2;
+      this.p2.yaw += dYaw2 * k;
+
+      this.p1.rig.root.position.set(this.p1.x, this.p1.y, this.p1.z);
+      this.p1.rig.root.rotation.y = this.p1.yaw;
+      this.p2.rig.root.position.set(this.p2.x, this.p2.y, this.p2.z);
+      this.p2.rig.root.rotation.y = this.p2.yaw;
+    }
+
+    this.p1.rig.update(dt);
+    this.p2.rig.update(dt);
+    this.updateTelegraphRing();
+
+    if (this.elapsedTime - this.lastHudPush >= 0.045) {
+      this.pushHudSnapshot(false);
+    }
+  }
+
   private updateCombat(dt: number): void {
     if (!this.p1 || !this.p2) return;
+
+    if (this.onlineRole === 'guest') {
+      this.updateOnlineGuest(dt);
+      return;
+    }
 
     if (this.hitstopTimer > 0) {
       this.hitstopTimer -= dt;
@@ -1284,6 +1729,7 @@ export class KuresEngine {
         this.phaseTimer = 0.7;
         this.pushHudSnapshot(true);
       }
+      this.emitHostSyncSnapshot(false);
       return;
     }
 
@@ -1302,6 +1748,7 @@ export class KuresEngine {
           this.pushHudSnapshot(true);
         }
       }
+      this.emitHostSyncSnapshot(false);
       return;
     }
 
@@ -1312,6 +1759,7 @@ export class KuresEngine {
       loser.rig.playAction('defeat');
       winner.rig.update(dt);
       loser.rig.update(dt);
+      this.emitHostSyncSnapshot(false);
       return;
     }
 
@@ -1339,6 +1787,8 @@ export class KuresEngine {
       if (this.gameMode === 'local2p') {
         const p2In = this.readP2Input();
         this.stepActor(this.p2, this.p1, p2In.x, p2In.z, dt);
+      } else if (this.gameMode === 'online') {
+        this.stepActor(this.p2, this.p1, this.remoteMoveVec.x, this.remoteMoveVec.z, dt);
       } else {
         this.stepAi(this.p2, this.p1, dt);
       }
@@ -1357,6 +1807,7 @@ export class KuresEngine {
     if (this.elapsedTime - this.lastHudPush >= 0.045) {
       this.pushHudSnapshot(false);
     }
+    this.emitHostSyncSnapshot(false);
   }
 
   private readP1Input(): { x: number; z: number } {
@@ -1402,7 +1853,7 @@ export class KuresEngine {
 
       // AI defender timing-based counter check during counter window
       if (
-        this.gameMode !== 'local2p' &&
+        (this.gameMode === 'ai' || this.gameMode === 'tournament') &&
         defender.slot === 2 &&
         !th.committed &&
         !g.aiCounterAttempted &&
@@ -1684,6 +2135,7 @@ export class KuresEngine {
           soundEngine.playGripLock();
           defender.stunTimer = 0.65;
           this.emitCalloutWorld(defender.x, 1.9, defender.z, tech.kurashCallout, '#38bdf8', `-${tech.balanceDamage} MUVOZANAT`);
+          if (this.onlineRole === 'host') this.lastOnlineEvent.kind = 'grapple';
         } else {
           if (attacker.slot === 1) this.totalThrowsLanded++;
           soundEngine.playMatSlam();
@@ -1693,6 +2145,7 @@ export class KuresEngine {
           this.shakeIntensity = 0.16; // crisp subtle impact thud (not overused!)
           this.hitstopTimer = 0.045;
           this.emitCalloutWorld(defender.x, 1.85, defender.z, `${tech.kurashCallout}`, '#facc15', `-${dmg} JON · +${tech.scorePoints}`);
+          if (this.onlineRole === 'host') this.lastOnlineEvent.kind = 'slam';
         }
       }
 
@@ -1774,7 +2227,7 @@ export class KuresEngine {
     this.p2.rig.update(dt);
 
     // AI action inside neutral clinch
-    if (this.gameMode !== 'local2p') {
+    if (this.gameMode === 'ai' || this.gameMode === 'tournament') {
       g.aiDecideTimer -= dt;
       if (g.aiDecideTimer <= 0) {
         const diffRate = this.difficulty === 'easy' ? 0.85 : this.difficulty === 'hard' ? 0.38 : 0.6;
@@ -2038,6 +2491,9 @@ export class KuresEngine {
     defender.vz = dirZ * knockback;
 
     soundEngine.playImpact(heavy);
+    if (this.onlineRole === 'host') {
+      this.lastOnlineEvent.kind = heavy ? 'kick' : 'strike';
+    }
     this.spawnBurst((attacker.x + defender.x) * 0.5, 1.05, (attacker.z + defender.z) * 0.5, heavy ? 12 : 7, heavy);
     if (heavy) {
       this.hitstopTimer = 0.04;
@@ -2181,6 +2637,10 @@ export class KuresEngine {
     }
 
     soundEngine.playVictoryFanfare();
+    if (this.onlineRole === 'host') {
+      this.recordOnlineEvent('victory', banner, '', '#facc15', 0, 0);
+      this.emitHostSyncSnapshot(true);
+    }
     this.pushHudSnapshot(true);
   }
 
@@ -2196,6 +2656,9 @@ export class KuresEngine {
     const gemsEarned = p1Won ? 15 : 3;
     const xpEarned = p1Won ? 320 + this.totalThrowsLanded * 20 : 115;
 
+    if (this.onlineRole === 'host') {
+      this.emitHostSyncSnapshot(true);
+    }
     this.pushHudSnapshot(true);
     this.callbacks.onMatchEnd({
       winnerSlot: this.lastWinnerSlot,

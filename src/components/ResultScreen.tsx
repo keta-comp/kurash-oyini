@@ -11,11 +11,12 @@ import {
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { getFighterById } from '../data/gameData';
-import { GameMode, MatchResult } from '../types/game';
+import { GameMode, MatchResult, OnlineRole } from '../types/game';
 
 interface ResultScreenProps {
   result: MatchResult;
   gameMode: GameMode;
+  onlineRole?: OnlineRole;
   onRematch: () => void;
   onContinueTournament: () => void;
   onMainMenu: () => void;
@@ -55,12 +56,14 @@ const LaurelWingSvg: React.FC<{ flip?: boolean }> = ({ flip = false }) => (
 export const ResultScreen: React.FC<ResultScreenProps> = ({
   result,
   gameMode,
+  onlineRole = 'none',
   onRematch,
   onContinueTournament,
   onMainMenu,
 }) => {
   const winner = getFighterById(result.winnerId);
-  const playerWon = result.winnerSlot === 1;
+  const mySlot: 1 | 2 = gameMode === 'online' && onlineRole === 'guest' ? 2 : 1;
+  const playerWon = result.winnerSlot === mySlot;
   const isVictoryBanner = gameMode === 'local2p' || playerWon;
 
   const mins = Math.floor(result.durationSeconds / 60);

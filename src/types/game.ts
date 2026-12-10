@@ -1,6 +1,7 @@
 export type ScreenId =
   | 'title'
   | 'mode'
+  | 'online_lobby'
   | 'fighters'
   | 'arenas'
   | 'vs'
@@ -9,7 +10,100 @@ export type ScreenId =
   | 'result'
   | 'profile';
 
-export type GameMode = 'ai' | 'local2p' | 'tournament';
+export type GameMode = 'ai' | 'local2p' | 'tournament' | 'online';
+
+export type OnlineRole = 'none' | 'host' | 'guest';
+
+export interface OnlineRoomData {
+  roomCode: string;
+  hostUid: string;
+  hostName: string;
+  hostFighterId: string;
+  guestUid: string | null;
+  guestName: string | null;
+  guestFighterId: string | null;
+  arenaId: ArenaId;
+  roundSeconds: number;
+  status: 'waiting' | 'ready' | 'playing' | 'finished';
+  winnerSlot: 1 | 2 | null;
+  hostOfferSdp: string;
+  guestAnswerSdp: string;
+}
+
+export interface OnlineGuestInput {
+  seq: number;
+  moveX: number;
+  moveZ: number;
+  action: CombatActionType | '';
+  techniqueId: WrestlingTechniqueId | '';
+  actionSeq: number;
+}
+
+export interface OnlineCombatEvent {
+  seq: number;
+  kind: 'strike' | 'kick' | 'grapple' | 'throw' | 'slam' | 'break' | 'counter' | 'dodge' | 'gong' | 'victory';
+  text?: string;
+  subtext?: string;
+  color?: string;
+  x?: number;
+  z?: number;
+}
+
+export interface OnlineCombatState {
+  seq: number;
+  round: number;
+  maxRounds: number;
+  timeRemaining: number;
+  phase: 'intro' | 'fighting' | 'round_end' | 'match_end';
+  bannerText: string | null;
+  p1X: number;
+  p1Y: number;
+  p1Z: number;
+  p1Yaw: number;
+  p1Action: CombatActionType;
+  p1Hp: number;
+  p1MaxHp: number;
+  p1Stam: number;
+  p1Bal: number;
+  p1Usul: number;
+  p1Score: number;
+  p1Rounds: number;
+  p1Flash: number;
+  p2X: number;
+  p2Y: number;
+  p2Z: number;
+  p2Yaw: number;
+  p2Action: CombatActionType;
+  p2Hp: number;
+  p2MaxHp: number;
+  p2Stam: number;
+  p2Bal: number;
+  p2Usul: number;
+  p2Score: number;
+  p2Rounds: number;
+  p2Flash: number;
+  gActive: boolean;
+  gInit: 1 | 2;
+  gSide: 'left' | 'right';
+  gTime: number;
+  gMaxTime: number;
+  gThrow: boolean;
+  gTech: WrestlingTechniqueId | null;
+  gCounterSlot: 1 | 2 | null;
+  gCounterTime: number;
+  selectedTech: WrestlingTechniqueId;
+  lastEventSeq: number;
+  lastEventKind: string;
+  lastEventText: string;
+  lastEventSub: string;
+  lastEventColor: string;
+  lastEventX: number;
+  lastEventZ: number;
+  winnerSlot: 1 | 2 | null;
+  strikesLanded: number;
+  grapplesLanded: number;
+  throwsLanded: number;
+}
 
 export type ArenaId = 'sport_zali' | 'aqsham_maydani' | 'kegeyli_arenasi';
 

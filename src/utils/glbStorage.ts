@@ -4,6 +4,7 @@ export interface PersistedGLBRecord {
   sourceType: 'file' | 'url';
   buffer?: ArrayBuffer;
   url?: string;
+  cloudVersion?: number;
   updatedAt: number;
 }
 
@@ -47,6 +48,27 @@ export async function savePersistedGLB(record: PersistedGLBRecord): Promise<void
     });
   } catch {
     // Gracefully ignore storage quota/private-mode limits
+  }
+}
+
+export async function getPersistedGLB(slotKey: string): Promise<PersistedGLBRecord | null> {
+  try {
+    const db = await openGLBDB();
+    return await new Promise<PersistedGLBRecord | null>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.get(slotKey);
+      req.onsuccess = () => {
+        db.close();
+        resolve((req.result as PersistedGLBRecord | undefined) ?? null);
+      };
+      req.onerror = () => {
+        db.close();
+        reject(req.error ?? new Error('Failed to read GLB from IndexedDB'));
+      };
+    });
+  } catch {
+    return null;
   }
 }
 

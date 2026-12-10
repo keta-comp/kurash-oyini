@@ -1,0 +1,304 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[0-9]{6}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidSiteAsset(data) {
+      return data.keys().hasAll([
+        'slotKey',
+        'name',
+        'sourceType',
+        'url',
+        'totalChunks',
+        'byteLength',
+        'version',
+        'uploaderUid',
+        'uploaderName',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'slotKey',
+        'name',
+        'sourceType',
+        'url',
+        'totalChunks',
+        'byteLength',
+        'version',
+        'uploaderUid',
+        'uploaderName',
+        'updatedAt'
+      ])
+      && data.slotKey == '__global__'
+      && data.name is string && data.name.size() >= 1 && data.name.size() <= 128
+      && data.sourceType in ['file', 'url']
+      && data.url is string && data.url.size() <= 512
+      && (data.sourceType == 'file' || data.url.matches('^https?://.*'))
+      && data.totalChunks is int && data.totalChunks >= 0 && data.totalChunks <= 64
+      && data.byteLength is int && data.byteLength >= 0 && data.byteLength <= 33554432
+      && data.version is int && data.version >= 0 && data.version <= 1000000000
+      && data.uploaderUid is string && data.uploaderUid.size() >= 1 && data.uploaderUid.size() <= 128
+      && data.uploaderUid == request.auth.uid
+      && data.uploaderName is string && data.uploaderName.size() >= 1 && data.uploaderName.size() <= 64
+      && data.updatedAt == request.time;
+    }
+
+    function isValidSiteAssetChunk(data) {
+      return data.keys().hasAll(['index', 'version', 'data', 'uploaderUid', 'updatedAt'])
+      && data.keys().hasOnly(['index', 'version', 'data', 'uploaderUid', 'updatedAt'])
+      && data.index is int && data.index >= 0 && data.index < 64
+      && data.version is int && data.version >= 1 && data.version <= 1000000000
+      && data.data is bytes && data.data.size() >= 1 && data.data.size() <= 550000
+      && data.uploaderUid is string && data.uploaderUid.size() >= 1 && data.uploaderUid.size() <= 128
+      && data.uploaderUid == request.auth.uid
+      && data.updatedAt == request.time;
+    }
+
+    function isValidRoom(data, roomCode) {
+      return data.keys().hasAll([
+        'roomCode',
+        'hostUid',
+        'hostName',
+        'hostFighterId',
+        'guestUid',
+        'guestName',
+        'guestFighterId',
+        'arenaId',
+        'roundSeconds',
+        'status',
+        'winnerSlot',
+        'hostOfferSdp',
+        'guestAnswerSdp',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'roomCode',
+        'hostUid',
+        'hostName',
+        'hostFighterId',
+        'guestUid',
+        'guestName',
+        'guestFighterId',
+        'arenaId',
+        'roundSeconds',
+        'status',
+        'winnerSlot',
+        'hostOfferSdp',
+        'guestAnswerSdp',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.roomCode == roomCode
+      && data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128
+      && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 48
+      && data.hostFighterId is string && data.hostFighterId.size() >= 1 && data.hostFighterId.size() <= 40
+      && data.hostFighterId.matches('^[a-z0-9_]+$')
+      && (data.guestUid == null || (data.guestUid is string && data.guestUid.size() >= 1 && data.guestUid.size() <= 128))
+      && (data.guestName == null || (data.guestName is string && data.guestName.size() >= 1 && data.guestName.size() <= 48))
+      && (data.guestFighterId == null || (data.guestFighterId is string && data.guestFighterId.size() >= 1 && data.guestFighterId.size() <= 40 && data.guestFighterId.matches('^[a-z0-9_]+$')))
+      && data.arenaId in ['sport_zali', 'aqsham_maydani', 'kegeyli_arenasi']
+      && data.roundSeconds in [60, 90, 120, 180]
+      && data.status in ['waiting', 'ready', 'playing', 'finished']
+      && (data.winnerSlot == null || data.winnerSlot in [1, 2])
+      && data.hostOfferSdp is string && data.hostOfferSdp.size() <= 16384
+      && data.guestAnswerSdp is string && data.guestAnswerSdp.size() <= 16384
+      && data.createdAt is timestamp
+      && data.updatedAt == request.time;
+    }
+
+    function isValidIceSignal(data) {
+      return data.keys().hasAll(['uid', 'seq', 'candidates', 'updatedAt'])
+      && data.keys().hasOnly(['uid', 'seq', 'candidates', 'updatedAt'])
+      && data.uid == request.auth.uid
+      && data.seq is int && data.seq >= 0 && data.seq <= 1000000000
+      && data.candidates is list && data.candidates.size() <= 40
+      && (data.candidates.size() == 0 || (data.candidates[0] is string && data.candidates[0].size() <= 512))
+      && data.updatedAt == request.time;
+    }
+
+    function isValidHostStateSignal(data) {
+      return data.keys().hasAll(['uid', 'seq', 'state', 'updatedAt'])
+      && data.keys().hasOnly(['uid', 'seq', 'state', 'updatedAt'])
+      && data.uid == request.auth.uid
+      && data.seq is int && data.seq >= 0 && data.seq <= 1000000000
+      && data.state is map && data.state.keys().size() <= 32
+      && data.updatedAt == request.time;
+    }
+
+    function isValidGuestInputSignal(data) {
+      return data.keys().hasAll(['uid', 'seq', 'moveX', 'moveZ', 'action', 'techniqueId', 'actionSeq', 'updatedAt'])
+      && data.keys().hasOnly(['uid', 'seq', 'moveX', 'moveZ', 'action', 'techniqueId', 'actionSeq', 'updatedAt'])
+      && data.uid == request.auth.uid
+      && data.seq is int && data.seq >= 0 && data.seq <= 1000000000
+      && (data.moveX is float || data.moveX is int) && data.moveX >= -1.1 && data.moveX <= 1.1
+      && (data.moveZ is float || data.moveZ is int) && data.moveZ >= -1.1 && data.moveZ <= 1.1
+      && data.action is string && data.action.size() <= 32
+      && data.techniqueId is string && data.techniqueId.size() <= 40
+      && data.actionSeq is int && data.actionSeq >= 0 && data.actionSeq <= 1000000000
+      && data.updatedAt == request.time;
+    }
+
+    // Connection probe document
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
+    }
+
+    // Global shared 3D wrestler model (readable by all visitors; writable by verified signed-in users)
+    match /site_assets/{assetId} {
+      allow get: if isValidId(assetId);
+      allow create, update: if isVerifiedUser()
+        && isValidId(assetId)
+        && assetId == 'global_wrestler'
+        && isValidSiteAsset(incoming());
+      allow delete: if isVerifiedUser()
+        && isValidId(assetId)
+        && assetId == 'global_wrestler'
+        && existing().uploaderUid == request.auth.uid;
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(assetId) && isValidId(chunkId);
+        allow create, update: if isVerifiedUser()
+          && isValidId(assetId)
+          && assetId == 'global_wrestler'
+          && isValidId(chunkId)
+          && isValidSiteAssetChunk(incoming())
+          && exists(/databases/$(database)/documents/site_assets/$(assetId));
+        allow delete: if isVerifiedUser()
+          && isValidId(assetId)
+          && assetId == 'global_wrestler'
+          && isValidId(chunkId)
+          && existing().uploaderUid == request.auth.uid;
+      }
+    }
+
+    // 6-digit Room-Code Multiplayer Match Rooms (direct get only, zero list scraping)
+    match /rooms/{roomCode} {
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+
+      allow create: if isVerifiedUser()
+        && isValidRoomCode(roomCode)
+        && isValidRoom(incoming(), roomCode)
+        && incoming().hostUid == request.auth.uid
+        && incoming().guestUid == null
+        && incoming().guestName == null
+        && incoming().guestFighterId == null
+        && incoming().status == 'waiting'
+        && incoming().winnerSlot == null
+        && incoming().createdAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidRoomCode(roomCode)
+        && isValidRoom(incoming(), roomCode)
+        && existing().status != 'finished'
+        && incoming().roomCode == existing().roomCode
+        && incoming().hostUid == existing().hostUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          // Action 1: Host updates WebRTC offer, arena, fighter, or round timer while waiting/ready
+          (
+            existing().hostUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['hostOfferSdp', 'arenaId', 'roundSeconds', 'hostFighterId', 'updatedAt'])
+          )
+          ||
+          // Action 2: Host starts match once guest is in room
+          (
+            existing().hostUid == request.auth.uid
+            && existing().guestUid != null
+            && incoming().status == 'playing'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'arenaId', 'roundSeconds', 'hostFighterId', 'hostOfferSdp', 'updatedAt'])
+          )
+          ||
+          // Action 3: Guest joins waiting room with 6-digit code
+          (
+            existing().status == 'waiting'
+            && existing().guestUid == null
+            && incoming().guestUid == request.auth.uid
+            && incoming().status == 'ready'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['guestUid', 'guestName', 'guestFighterId', 'guestAnswerSdp', 'status', 'updatedAt'])
+          )
+          ||
+          // Action 4: Joined guest sends WebRTC answer or updates chosen fighter
+          (
+            existing().guestUid == request.auth.uid
+            && incoming().guestUid == existing().guestUid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['guestAnswerSdp', 'guestFighterId', 'status', 'updatedAt'])
+          )
+          ||
+          // Action 5: Host or guest concludes/closes match
+          (
+            (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid)
+            && incoming().status == 'finished'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'winnerSlot', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidRoomCode(roomCode)
+        && existing().hostUid == request.auth.uid;
+
+      match /signals/{signalId} {
+        allow get: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(signalId)
+          && signalId in ['host_ice', 'guest_ice', 'host_state', 'guest_input']
+          && (
+            get(/databases/$(database)/documents/rooms/$(roomCode)).data.hostUid == request.auth.uid
+            || get(/databases/$(database)/documents/rooms/$(roomCode)).data.guestUid == request.auth.uid
+          );
+
+        allow create, update: if isVerifiedUser()
+          && isValidRoomCode(roomCode)
+          && isValidId(signalId)
+          && (
+            (
+              signalId in ['host_ice', 'host_state']
+              && (
+                (signalId == 'host_ice' && isValidIceSignal(incoming()))
+                || (signalId == 'host_state' && isValidHostStateSignal(incoming()))
+              )
+              && exists(/databases/$(database)/documents/rooms/$(roomCode))
+              && get(/databases/$(database)/documents/rooms/$(roomCode)).data.hostUid == request.auth.uid
+            )
+            ||
+            (
+              signalId in ['guest_ice', 'guest_input']
+              && (
+                (signalId == 'guest_ice' && isValidIceSignal(incoming()))
+                || (signalId == 'guest_input' && isValidGuestInputSignal(incoming()))
+              )
+              && exists(/databases/$(database)/documents/rooms/$(roomCode))
+              && get(/databases/$(database)/documents/rooms/$(roomCode)).data.guestUid == request.auth.uid
+            )
+          );
+      }
+    }
+  }
+}

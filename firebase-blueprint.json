@@ -1,0 +1,262 @@
+{
+  "entities": {
+    "ConnectionTest": {
+      "title": "ConnectionTest",
+      "description": "Read-only connection probe document.",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        }
+      }
+    },
+    "SiteAsset": {
+      "title": "SiteAsset",
+      "description": "Global shared 3D wrestler GLB metadata readable by all visitors.",
+      "type": "object",
+      "properties": {
+        "slotKey": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["file", "url"]
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "totalChunks": {
+          "type": "integer"
+        },
+        "byteLength": {
+          "type": "integer"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "uploaderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "uploaderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "slotKey",
+        "name",
+        "sourceType",
+        "url",
+        "totalChunks",
+        "byteLength",
+        "version",
+        "uploaderUid",
+        "uploaderName",
+        "updatedAt"
+      ]
+    },
+    "SiteAssetChunk": {
+      "title": "SiteAssetChunk",
+      "description": "Binary slice of a shared GLB file stored under 1 MiB.",
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "integer"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "data": {
+          "type": "string",
+          "format": "byte"
+        },
+        "uploaderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["index", "version", "data", "uploaderUid", "updatedAt"]
+    },
+    "MatchRoom": {
+      "title": "MatchRoom",
+      "description": "Six-digit room-code online 1v1 Kurash match room.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "pattern": "^[0-9]{6}$",
+          "minLength": 6,
+          "maxLength": 6
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "hostFighterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "guestUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "guestName": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "guestFighterId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "arenaId": {
+          "type": "string",
+          "enum": ["sport_zali", "aqsham_maydani", "kegeyli_arenasi"]
+        },
+        "roundSeconds": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "ready", "playing", "finished"]
+        },
+        "winnerSlot": {
+          "type": "integer"
+        },
+        "hostOfferSdp": {
+          "type": "string",
+          "maxLength": 16384
+        },
+        "guestAnswerSdp": {
+          "type": "string",
+          "maxLength": 16384
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "roomCode",
+        "hostUid",
+        "hostName",
+        "hostFighterId",
+        "guestUid",
+        "guestName",
+        "guestFighterId",
+        "arenaId",
+        "roundSeconds",
+        "status",
+        "winnerSlot",
+        "hostOfferSdp",
+        "guestAnswerSdp",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomSignal": {
+      "title": "RoomSignal",
+      "description": "WebRTC ICE signaling or bounded combat fallback state/input inside a room.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "candidates": {
+          "type": "array"
+        },
+        "state": {
+          "type": "object"
+        },
+        "moveX": {
+          "type": "number"
+        },
+        "moveZ": {
+          "type": "number"
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "techniqueId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "actionSeq": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "seq", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/test/{docId}": {
+      "schema": {
+        "$ref": "#/entities/ConnectionTest"
+      },
+      "description": "Startup Firestore server connectivity probe."
+    },
+    "/site_assets/{assetId}": {
+      "schema": {
+        "$ref": "#/entities/SiteAsset"
+      },
+      "description": "Global shared 3D character metadata readable across all devices."
+    },
+    "/site_assets/{assetId}/chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/SiteAssetChunk"
+      },
+      "description": "Binary slices of the shared global GLB model."
+    },
+    "/rooms/{roomCode}": {
+      "schema": {
+        "$ref": "#/entities/MatchRoom"
+      },
+      "description": "6-digit room-code online multiplayer match rooms."
+    },
+    "/rooms/{roomCode}/signals/{signalId}": {
+      "schema": {
+        "$ref": "#/entities/RoomSignal"
+      },
+      "description": "WebRTC ICE candidates and combat sync fallback documents scoped to room members."
+    }
+  }
+}

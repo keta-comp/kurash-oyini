@@ -8,6 +8,7 @@ import {
   CombatCallout,
   CombatSnapshot,
   GameMode,
+  OnlineRole,
   WrestlingTechniqueId,
 } from '../types/game';
 import { FighterPortrait } from './FighterPortrait';
@@ -21,6 +22,7 @@ interface CombatHUDProps {
   snapshot: CombatSnapshot;
   callouts: CombatCallout[];
   gameMode: GameMode;
+  onlineRole?: OnlineRole;
   matchRunId: number;
   onAction: (action: CombatActionType) => void;
   onTechnique: (techniqueId: WrestlingTechniqueId) => void;
@@ -34,6 +36,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
   snapshot,
   callouts,
   gameMode,
+  onlineRole = 'none',
   matchRunId,
   onAction,
   onTechnique,
@@ -45,17 +48,22 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
   const f1 = getFighterById(snapshot.p1.id);
   const f2 = getFighterById(snapshot.p2.id);
 
+  const localSlot: 1 | 2 = gameMode === 'online' && onlineRole === 'guest' ? 2 : 1;
+  const localActor = localSlot === 2 ? snapshot.p2 : snapshot.p1;
+  const oppActor = localSlot === 2 ? snapshot.p1 : snapshot.p2;
+
   const p1HpPct = Math.max(0, Math.min(100, (snapshot.p1.hp / snapshot.p1.maxHp) * 100));
   const p2HpPct = Math.max(0, Math.min(100, (snapshot.p2.hp / snapshot.p2.maxHp) * 100));
   const p1StamPct = Math.max(0, Math.min(100, (snapshot.p1.stamina / snapshot.p1.maxStamina) * 100));
   const p2StamPct = Math.max(0, Math.min(100, (snapshot.p2.stamina / snapshot.p2.maxStamina) * 100));
   const p1BalPct = Math.max(0, Math.min(100, (snapshot.p1.balance / snapshot.p1.maxBalance) * 100));
   const p2BalPct = Math.max(0, Math.min(100, (snapshot.p2.balance / snapshot.p2.maxBalance) * 100));
+  const oppBalPct = Math.max(0, Math.min(100, (oppActor.balance / oppActor.maxBalance) * 100));
 
   const grapple = snapshot.grapple;
   const inNeutralGrapple = Boolean(grapple?.active && !grapple.inThrow);
-  const counterActive = grapple?.counterWindowForSlot === 1;
-  const usulReady = inNeutralGrapple || counterActive || snapshot.p1.usul >= 35;
+  const counterActive = grapple?.counterWindowForSlot === localSlot;
+  const usulReady = inNeutralGrapple || counterActive || localActor.usul >= 35;
   const selectedTech = getTechniqueById(snapshot.selectedTechniqueId);
 
   const mins = Math.floor(snapshot.timeRemaining / 60);
@@ -429,13 +437,13 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
                   KURASH USULLARI (1–8)
                 </span>
                 <span className="text-[10px] text-slate-300">
-                  Muvozanat: <strong className={p2BalPct < 55 ? 'text-emerald-300' : 'text-amber-200'}>{snapshot.p2.balance}%</strong>
+                  Muvozanat: <strong className={oppBalPct < 55 ? 'text-emerald-300' : 'text-amber-200'}>{oppActor.balance}%</strong>
                 </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 sm:gap-1.5">
                 {WRESTLING_TECHNIQUES.map((t) => {
-                  const canAfford = snapshot.p1.stamina >= t.staminaCost;
-                  const favorable = snapshot.p2.balance <= t.maxTargetBalance;
+                  const canAfford = localActor.stamina >= t.staminaCost;
+                  const favorable = oppActor.balance <= t.maxTargetBalance;
                   const isSelected = snapshot.selectedTechniqueId === t.id;
                   return (
                     <button
@@ -612,7 +620,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
                   ? selectedTech.shortName
                   : usulReady
                     ? selectedTech.shortName
-                    : `${snapshot.p1.usul}%`}
+                    : `${localActor.usul}%`}
             </span>
           </button>
         </div>
@@ -668,17 +676,19 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
                 <Play className="w-5 h-5 fill-current" />
                 <span>Davom etish</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playUiClick();
-                  onRestart();
-                }}
-                className="dark-card hover:border-amber-400 w-full h-11 sm:h-12 short:h-10 rounded-lg font-semibold text-white flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4 text-amber-300" />
-                <span>Qayta boshlash</span>
-              </button>
+              {gameMode !== 'online' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    onRestart();
+                  }}
+                  className="dark-card hover:border-amber-400 w-full h-11 sm:h-12 short:h-10 rounded-lg font-semibold text-white flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4 text-amber-300" />
+                  <span>Qayta boshlash</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
