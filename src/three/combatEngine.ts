@@ -794,6 +794,34 @@ export class KuresEngine {
     this.syncShowcasePositions();
   }
 
+  public refreshActiveRigModels(equippedOutfitId: string | null): void {
+    if (!this.p1 || !this.p2) return;
+    if (this.cameraMode !== 'combat') {
+      this.setShowcaseFighters(this.p1.config.id, this.p2.config.id, equippedOutfitId);
+      return;
+    }
+
+    for (const actor of [this.p1, this.p2]) {
+      const outfit = actor.slot === 1 ? getOutfitById(equippedOutfitId) : null;
+      const nextRig = createWrestlerRig(actor.config, outfit, this.anisotropy, actor.slot);
+      if (actor.slot === 2 && this.p1.config.id === actor.config.id) {
+        const p1Chapan = this.p1.config.chapanColor;
+        const altChapan = p1Chapan.toLowerCase() === '#15803d' ? '#dc2626' : '#15803d';
+        const altBelt = altChapan === '#dc2626' ? '#1d4ed8' : '#c81e1e';
+        nextRig.setColors(altChapan, '#eab349', altBelt, this.anisotropy);
+      }
+      nextRig.root.position.set(actor.x, actor.y, actor.z);
+      nextRig.root.rotation.y = actor.yaw;
+      nextRig.root.visible = actor.rig.root.visible;
+      nextRig.setHitFlash(actor.hitFlash);
+      nextRig.playAction(actor.action, { fadeDuration: 0 });
+      this.scene.add(nextRig.root);
+      this.scene.remove(actor.rig.root);
+      actor.rig.dispose();
+      actor.rig = nextRig;
+    }
+  }
+
   public setInspectorState(
     view: InspectorViewMode,
     anim: CombatActionType | 'hero',

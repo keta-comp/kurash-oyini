@@ -1,4 +1,4 @@
-import { Bytes, doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { Bytes, doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, getGuestPlayerId, handleFirestoreError, OperationType } from '../firebase';
 import {
   getCustomGLBCharacter,
@@ -42,28 +42,55 @@ export async function fetchGlobalModelMeta(): Promise<GlobalCloudModelMeta | nul
   }
 }
 
+export function subscribeGlobalModelMeta(
+  onMeta: (meta: GlobalCloudModelMeta) => void,
+): () => void {
+  const metaRef = doc(db, GLOBAL_ASSET_COLLECTION, GLOBAL_ASSET_DOC);
+  return onSnapshot(
+    metaRef,
+    (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data() as Partial<GlobalCloudModelMeta>;
+      if (!data.version || data.version < 1) return;
+      if (data.sourceType === 'file' && (!data.totalChunks || data.totalChunks < 1)) return;
+      onMeta(data as GlobalCloudModelMeta);
+    },
+    () => {
+      // Ignore offline/transient snapshot errors
+    },
+  );
+}
+
+let inFlightSyncPromise: Promise<GlobalCloudModelMeta | null> | null = null;
+
 export async function syncGlobalModelFromCloud(): Promise<GlobalCloudModelMeta | null> {
-  const meta = await fetchGlobalModelMeta();
-  if (!meta) return null;
+  if (inFlightSyncPromise) return inFlightSyncPromise;
+  inFlightSyncPromise = (async () => {
+    const meta = await fetchGlobalModelMeta();
+    if (!meta) return null;
 
-  const localRecord = await getPersistedGLB(GLOBAL_GLB_KEY);
-  const alreadyLoaded = Boolean(getCustomGLBCharacter(GLOBAL_GLB_KEY));
-  if (alreadyLoaded && localRecord?.cloudVersion === meta.version) {
-    return meta;
-  }
+    const localRecord = await getPersistedGLB(GLOBAL_GLB_KEY);
+    const alreadyLoaded = Boolean(getCustomGLBCharacter(GLOBAL_GLB_KEY));
+    if (localRecord?.cloudVersion === meta.version) {
+      if (alreadyLoaded) return meta;
+      if (localRecord.sourceType === 'file' && localRecord.buffer) {
+        await importGLBCharacterBuffer(GLOBAL_GLB_KEY, localRecord.buffer.slice(0), localRecord.name);
+        return meta;
+      }
+    }
 
-  if (meta.sourceType === 'url' && meta.url) {
-    const template = await loadGLBCharacterFromUrl(GLOBAL_GLB_KEY, meta.url);
-    await savePersistedGLB({
-      slotKey: GLOBAL_GLB_KEY,
-      name: template.name,
-      sourceType: 'url',
-      url: meta.url,
-      cloudVersion: meta.version,
-      updatedAt: Date.now(),
-    });
-    return meta;
-  }
+    if (meta.sourceType === 'url' && meta.url) {
+      const template = await loadGLBCharacterFromUrl(GLOBAL_GLB_KEY, meta.url);
+      await savePersistedGLB({
+        slotKey: GLOBAL_GLB_KEY,
+        name: template.name,
+        sourceType: 'url',
+        url: meta.url,
+        cloudVersion: meta.version,
+        updatedAt: Date.now(),
+      });
+      return meta;
+    }
 
   if (meta.sourceType === 'file' && meta.totalChunks > 0 && meta.totalChunks <= MAX_CHUNKS) {
     const chunkParts: Uint8Array[] = new Array(meta.totalChunks);
@@ -120,6 +147,13 @@ export async function syncGlobalModelFromCloud(): Promise<GlobalCloudModelMeta |
   }
 
   return null;
+  })();
+
+  try {
+    return await inFlightSyncPromise;
+  } finally {
+    inFlightSyncPromise = null;
+  }
 }
 
 export async function publishGlobalGLBToCloud(params: {

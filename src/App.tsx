@@ -20,7 +20,11 @@ import {
   signOutUser,
   subscribeAuth,
 } from './firebase';
-import { publishGlobalGLBToCloud, syncGlobalModelFromCloud } from './services/globalModelSync';
+import {
+  publishGlobalGLBToCloud,
+  subscribeGlobalModelMeta,
+  syncGlobalModelFromCloud,
+} from './services/globalModelSync';
 import { OnlineMatchSession, OnlineTransportMode } from './services/onlineMatch';
 import {
   clearCustomGLBCharacter,
@@ -342,20 +346,43 @@ export default function App() {
   // Restore local IndexedDB GLBs first, then auto-sync the shared global GLB from Firestore for every visitor/phone
   useEffect(() => {
     let cancelled = false;
+    let appliedCloudVersion = 0;
+
+    const refreshEngineModels = () => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      const s = saveRef.current;
+      if (screenRef.current === 'combat') {
+        engine.refreshActiveRigModels(s.equippedOutfitId);
+      } else {
+        engine.setShowcaseFighters(
+          p1OverrideRef.current ?? s.selectedFighterId,
+          p2FighterIdRef.current,
+          s.equippedOutfitId,
+        );
+      }
+    };
+
+    const unsubGlobalMeta = subscribeGlobalModelMeta((meta) => {
+      if (cancelled || meta.version <= appliedCloudVersion) return;
+      void syncGlobalModelFromCloud()
+        .then((synced) => {
+          if (!cancelled && synced) {
+            appliedCloudVersion = synced.version;
+            setCloudStatus(`Umumiy 3D model faol: ${synced.name}`);
+            setGlbVersion((v) => v + 1);
+            refreshEngineModels();
+          }
+        })
+        .catch(() => {});
+    });
+
     (async () => {
       try {
         const localCount = await hydratePersistedCustomGLBs();
         if (!cancelled && localCount > 0) {
           setGlbVersion((v) => v + 1);
-          const engine = engineRef.current;
-          if (engine && screenRef.current !== 'combat') {
-            const s = saveRef.current;
-            engine.setShowcaseFighters(
-              p1OverrideRef.current ?? s.selectedFighterId,
-              p2FighterIdRef.current,
-              s.equippedOutfitId,
-            );
-          }
+          refreshEngineModels();
         }
       } catch {
         // Ignore IndexedDB hiccup
@@ -364,17 +391,10 @@ export default function App() {
       try {
         const cloudMeta = await syncGlobalModelFromCloud();
         if (!cancelled && cloudMeta) {
+          appliedCloudVersion = cloudMeta.version;
           setCloudStatus(`Umumiy 3D model faol: ${cloudMeta.name}`);
           setGlbVersion((v) => v + 1);
-          const engine = engineRef.current;
-          if (engine && screenRef.current !== 'combat') {
-            const s = saveRef.current;
-            engine.setShowcaseFighters(
-              p1OverrideRef.current ?? s.selectedFighterId,
-              p2FighterIdRef.current,
-              s.equippedOutfitId,
-            );
-          }
+          refreshEngineModels();
         } else if (!cancelled && !cloudMeta) {
           // If this device already has a locally uploaded GLB in IndexedDB and cloud is still empty,
           // automatically publish it globally so every phone and computer receives the same characters!
@@ -401,9 +421,11 @@ export default function App() {
               },
             });
             if (!cancelled) {
+              appliedCloudVersion = meta.version;
               setCloudProgress(null);
               setCloudStatus(`Barcha telefonlarga o‘rnatildi: ${meta.name}`);
               setGlbVersion((v) => v + 1);
+              refreshEngineModels();
             }
           }
         }
@@ -413,6 +435,7 @@ export default function App() {
     })();
     return () => {
       cancelled = true;
+      unsubGlobalMeta();
     };
   }, []);
 
