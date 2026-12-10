@@ -182,6 +182,7 @@ const CLIP_KEYWORD_MAP: Array<[KurashClipName, string[]]> = [
 function mapAnimationsToKurashClips(
   animations: THREE.AnimationClip[],
   baseClips: Record<KurashClipName, THREE.AnimationClip>,
+  hasHumanoidRig: boolean,
 ): Record<KurashClipName, THREE.AnimationClip> {
   const clips: Record<KurashClipName, THREE.AnimationClip> = { ...baseClips };
   for (const [slot, keywords] of CLIP_KEYWORD_MAP) {
@@ -193,6 +194,19 @@ function mapAnimationsToKurashClips(
     });
     if (found) clips[slot] = found;
   }
+
+  // Mixamo single-clip exports often name their clip "mixamo.com" or "Take 001"
+  if (animations.length === 1 && !hasHumanoidRig) {
+    clips.idle = animations[0];
+    clips.hero = animations[0];
+  } else if (animations.length === 1) {
+    const onlyName = animations[0].name.toLowerCase();
+    if (onlyName.includes('mixamo') || onlyName.includes('take 001') || onlyName === 'animation') {
+      clips.idle = animations[0];
+      clips.hero = animations[0];
+    }
+  }
+
   return clips;
 }
 
@@ -265,29 +279,87 @@ function getLoader(): GLTFLoader {
   return sharedLoader;
 }
 
+function computeMeshBounds(root: THREE.Object3D): THREE.Box3 {
+  root.updateMatrixWorld(true);
+  root.traverse((obj) => {
+    const sm = obj as THREE.SkinnedMesh;
+    if (sm.isSkinnedMesh && sm.skeleton) {
+      sm.skeleton.update();
+    }
+  });
+
+  const box = new THREE.Box3();
+  const tempBox = new THREE.Box3();
+  const v = new THREE.Vector3();
+
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    const pos = mesh.geometry.getAttribute('position');
+    if (!pos || pos.count === 0) return;
+
+    const sm = obj as THREE.SkinnedMesh;
+    if (sm.isSkinnedMesh && sm.skeleton && sm.skeleton.bones.length > 0) {
+      sm.computeBoundingBox();
+      if (sm.boundingBox && !sm.boundingBox.isEmpty()) {
+        tempBox.copy(sm.boundingBox).applyMatrix4(sm.matrixWorld);
+        if (
+          Number.isFinite(tempBox.min.x) &&
+          Number.isFinite(tempBox.min.y) &&
+          Number.isFinite(tempBox.min.z) &&
+          Number.isFinite(tempBox.max.x) &&
+          Number.isFinite(tempBox.max.y) &&
+          Number.isFinite(tempBox.max.z)
+        ) {
+          box.union(tempBox);
+          return;
+        }
+      }
+    }
+
+    if (!mesh.geometry.boundingBox) {
+      mesh.geometry.computeBoundingBox();
+    }
+    if (mesh.geometry.boundingBox && !mesh.geometry.boundingBox.isEmpty()) {
+      tempBox.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld);
+      if (
+        Number.isFinite(tempBox.min.x) &&
+        Number.isFinite(tempBox.max.y)
+      ) {
+        box.union(tempBox);
+        return;
+      }
+    }
+
+    // Direct vertex fallback
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      if (Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z)) {
+        box.expandByPoint(v);
+      }
+    }
+  });
+
+  return box;
+}
+
 /**
  * Normalizes any imported Mixamo or Blender GLB/GLTF character to 1.85m height,
- * bottom-center ground pivot (y = 0), shadows enabled, and canonical Mixamo bone names.
+ * bottom-center ground pivot (y = 0), shadows enabled, frustum culling disabled,
+ * material visibility repaired, and canonical Mixamo bone names.
  */
 function normalizeImportedGLTF(gltf: GLTF, name: string): CustomGLBTemplate {
-  const root = gltf.scene;
-  root.updateMatrixWorld(true);
+  const rawScene = gltf.scene;
 
-  const box = new THREE.Box3().setFromObject(root);
-  const size = box.getSize(new THREE.Vector3());
-  const center = box.getCenter(new THREE.Vector3());
-
-  if (size.y > 0.01) {
-    const scale = 1.85 / size.y;
-    root.scale.multiplyScalar(scale);
-    root.updateMatrixWorld(true);
-    const scaledBox = new THREE.Box3().setFromObject(root);
-    const scaledCenter = scaledBox.getCenter(new THREE.Vector3());
-    root.position.x -= scaledCenter.x;
-    root.position.z -= scaledCenter.z;
-    root.position.y -= scaledBox.min.y;
-  } else {
-    root.position.sub(center);
+  // Strip stray cameras/lights exported from Blender scenes
+  const toRemove: THREE.Object3D[] = [];
+  rawScene.traverse((obj) => {
+    if ((obj as THREE.Camera).isCamera || (obj as THREE.Light).isLight) {
+      toRemove.push(obj);
+    }
+  });
+  for (const stray of toRemove) {
+    stray.parent?.remove(stray);
   }
 
   let boneCount = 0;
@@ -296,11 +368,27 @@ function normalizeImportedGLTF(gltf: GLTF, name: string): CustomGLBTemplate {
   const claimedTargets = new Set<string>();
   const bones: THREE.Bone[] = [];
 
-  root.traverse((obj) => {
+  rawScene.traverse((obj) => {
+    obj.visible = true;
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh) {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        if (!m) continue;
+        m.side = THREE.DoubleSide;
+        if (typeof m.opacity === 'number' && m.opacity <= 0.05) {
+          m.opacity = 1;
+          m.transparent = false;
+        }
+        if (typeof m.alphaTest === 'number' && m.alphaTest > 0.95) {
+          m.alphaTest = 0.5;
+        }
+        m.needsUpdate = true;
+      }
     }
     if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
       hasSkinnedMesh = true;
@@ -346,6 +434,38 @@ function normalizeImportedGLTF(gltf: GLTF, name: string): CustomGLBTemplate {
     }
   }
 
+  // Wrap rawScene inside a clean origin container at (0,0,0) scale 1
+  const container = new THREE.Group();
+  container.add(rawScene);
+
+  const box = computeMeshBounds(rawScene);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z);
+
+  if (Number.isFinite(size.y) && maxDim > 0.0001) {
+    const targetBasis = size.y > 0.01 ? size.y : maxDim;
+    const scale = THREE.MathUtils.clamp(1.85 / targetBasis, 0.0001, 10000);
+    rawScene.scale.multiplyScalar(scale);
+    rawScene.position.set(
+      rawScene.position.x * scale - center.x * scale,
+      rawScene.position.y * scale - box.min.y * scale,
+      rawScene.position.z * scale - center.z * scale,
+    );
+
+    // Fine second-pass align in case SkinnedMesh bind matrix shifted center slightly
+    const postBox = computeMeshBounds(container);
+    if (!postBox.isEmpty() && Number.isFinite(postBox.min.y)) {
+      const postCenter = postBox.getCenter(new THREE.Vector3());
+      rawScene.position.x -= postCenter.x;
+      rawScene.position.z -= postCenter.z;
+      rawScene.position.y -= postBox.min.y;
+    }
+  } else if (Number.isFinite(center.x) && Number.isFinite(center.y) && Number.isFinite(center.z)) {
+    rawScene.position.sub(center);
+  }
+  container.updateMatrixWorld(true);
+
   const mappedBoneCount = claimedTargets.size;
   const rigStatus: CustomGLBTemplate['rigStatus'] =
     boneCount === 0 && !hasSkinnedMesh
@@ -356,7 +476,7 @@ function normalizeImportedGLTF(gltf: GLTF, name: string): CustomGLBTemplate {
 
   return {
     name,
-    scene: root,
+    scene: container,
     animations,
     boneCount,
     mappedBoneCount,
@@ -403,9 +523,70 @@ export function clearCustomGLBCharacter(slotKey: string): void {
 }
 
 /**
+ * Retargets our canonical mixamorig clips (which assume identity bone rest quaternions
+ * and hips rest y=0.96m) onto any imported GLB skeleton, preserving its Armature scale
+ * (e.g. Blender 0.01) and local bone rest orientations (e.g. Mixamo FBX bone roll).
+ */
+function retargetClipToSkeleton(
+  clip: THREE.AnimationClip,
+  boneMap: Map<string, THREE.Bone>,
+  restWorldQuats: Map<string, THREE.Quaternion>,
+  restParentWorldQuatInvs: Map<string, THREE.Quaternion>,
+  restHipsPos: THREE.Vector3 | null,
+  hipsParentDirInv: THREE.Matrix3 | null,
+): THREE.AnimationClip {
+  const qAnim = new THREE.Quaternion();
+  const qOut = new THREE.Quaternion();
+  const vDelta = new THREE.Vector3();
+  const vOut = new THREE.Vector3();
+
+  const newTracks: THREE.KeyframeTrack[] = [];
+
+  for (const track of clip.tracks) {
+    const dotIdx = track.name.lastIndexOf('.');
+    if (dotIdx <= 0) continue;
+    const boneName = track.name.slice(0, dotIdx);
+    const prop = track.name.slice(dotIdx);
+    const bone = boneMap.get(boneName);
+    if (!bone) continue;
+
+    if (prop === '.position' && boneName === 'mixamorigHips' && restHipsPos && hipsParentDirInv) {
+      const values = new Float32Array(track.values.length);
+      for (let i = 0; i < track.values.length; i += 3) {
+        // Canonical skeleton rest hips is (0, 0.96, 0)
+        vDelta.set(track.values[i], track.values[i + 1] - 0.96, track.values[i + 2]);
+        vDelta.applyMatrix3(hipsParentDirInv);
+        vOut.copy(restHipsPos).add(vDelta);
+        values[i] = vOut.x;
+        values[i + 1] = vOut.y;
+        values[i + 2] = vOut.z;
+      }
+      newTracks.push(new THREE.VectorKeyframeTrack(track.name, track.times, values));
+    } else if (prop === '.quaternion') {
+      const restWorldQ = restWorldQuats.get(boneName);
+      const parentWorldInv = restParentWorldQuatInvs.get(boneName);
+      if (!restWorldQ || !parentWorldInv) continue;
+
+      const values = new Float32Array(track.values.length);
+      for (let i = 0; i < track.values.length; i += 4) {
+        qAnim.set(track.values[i], track.values[i + 1], track.values[i + 2], track.values[i + 3]);
+        // q_tgt = W_tgt(parent)^(-1) * q_anim * W_tgt(bone)
+        qOut.copy(parentWorldInv).multiply(qAnim).multiply(restWorldQ);
+        values[i] = qOut.x;
+        values[i + 1] = qOut.y;
+        values[i + 2] = qOut.z;
+        values[i + 3] = qOut.w;
+      }
+      newTracks.push(new THREE.QuaternionKeyframeTrack(track.name, track.times, values));
+    }
+  }
+
+  return new THREE.AnimationClip(clip.name, clip.duration, newTracks);
+}
+
+/**
  * Clones a loaded GLB/GLTF template using SkeletonUtils (preserving bone skin bindings)
- * and maps embedded Mixamo/Blender animations to KurashClipName, falling back to
- * our Mixamo-compatible Kurash AnimationClips when needed.
+ * and retargets Kurash clips cleanly to the imported skeleton's scale and rest pose.
  */
 export function instantiateCustomGLB(
   template: CustomGLBTemplate,
@@ -417,19 +598,71 @@ export function instantiateCustomGLB(
   dispose: () => void;
 } {
   const cloned = SkeletonUtils.clone(template.scene) as THREE.Group;
-  const fallbackClips = getMergedKurashClips();
-  const clips = mapAnimationsToKurashClips(template.animations, fallbackClips);
+  cloned.updateMatrixWorld(true);
 
+  const boneMap = new Map<string, THREE.Bone>();
+  const restWorldQuats = new Map<string, THREE.Quaternion>();
+  const restParentWorldQuatInvs = new Map<string, THREE.Quaternion>();
   const mats: THREE.MeshStandardMaterial[] = [];
+
   cloned.traverse((obj) => {
     const m = obj as THREE.Mesh;
     if (m.isMesh) {
+      m.frustumCulled = false;
       const arr = Array.isArray(m.material) ? m.material : [m.material];
       arr.forEach((mat) => {
         if (mat && (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
           mats.push(mat as THREE.MeshStandardMaterial);
         }
       });
+    }
+    if ((obj as THREE.Bone).isBone && obj.name) {
+      const b = obj as THREE.Bone;
+      if (!boneMap.has(b.name)) {
+        boneMap.set(b.name, b);
+        const wq = new THREE.Quaternion();
+        b.getWorldQuaternion(wq);
+        restWorldQuats.set(b.name, wq);
+
+        const pq = new THREE.Quaternion();
+        if (b.parent) b.parent.getWorldQuaternion(pq);
+        restParentWorldQuatInvs.set(b.name, pq.invert());
+      }
+    }
+  });
+
+  const hipsBone = boneMap.get('mixamorigHips') ?? null;
+  let restHipsPos: THREE.Vector3 | null = null;
+  let hipsParentDirInv: THREE.Matrix3 | null = null;
+  if (hipsBone) {
+    restHipsPos = hipsBone.position.clone();
+    const pMat = hipsBone.parent ? hipsBone.parent.matrixWorld : cloned.matrixWorld;
+    const invMat = new THREE.Matrix4().copy(pMat).invert();
+    hipsParentDirInv = new THREE.Matrix3().setFromMatrix4(invMat);
+  }
+
+  const hasHumanoidRig = boneMap.has('mixamorigHips') || template.mappedBoneCount >= 6;
+  const fallbackClips = getMergedKurashClips();
+  const embeddedSet = new Set<THREE.AnimationClip>(template.animations);
+  const mappedClips = mapAnimationsToKurashClips(template.animations, fallbackClips, hasHumanoidRig);
+
+  const clips = {} as Record<KurashClipName, THREE.AnimationClip>;
+  (Object.keys(mappedClips) as KurashClipName[]).forEach((key) => {
+    const srcClip = mappedClips[key];
+    if (embeddedSet.has(srcClip)) {
+      clips[key] = srcClip;
+    } else if (hasHumanoidRig) {
+      clips[key] = retargetClipToSkeleton(
+        srcClip,
+        boneMap,
+        restWorldQuats,
+        restParentWorldQuatInvs,
+        restHipsPos,
+        hipsParentDirInv,
+      );
+    } else {
+      // Static / unrigged model: keep empty clip so wrestler rests visibly at y=0
+      clips[key] = new THREE.AnimationClip(key, srcClip.duration, []);
     }
   });
 
