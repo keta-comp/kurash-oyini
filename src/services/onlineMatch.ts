@@ -7,7 +7,7 @@ import {
   Unsubscribe,
   updateDoc,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, getGuestPlayerId, handleFirestoreError, OperationType } from '../firebase';
 import {
   ArenaId,
   CombatActionType,
@@ -55,16 +55,15 @@ export class OnlineMatchSession {
   private stateSeq = 0;
   private inputSeq = 0;
   private lastSeenRemoteSeq = -1;
+  private activeUid = '';
   private disposed = false;
 
   constructor(callbacks: OnlineMatchCallbacks) {
     this.callbacks = callbacks;
   }
 
-  private getCurrentUid(): string {
-    const user = auth.currentUser;
-    if (!user) throw new Error('Onlayn o‘ynash uchun Google akkauntga kiring');
-    return user.uid;
+  private getPlayerUid(): string {
+    return auth.currentUser?.uid || getGuestPlayerId();
   }
 
   private sanitizeFighterId(id: string): string {
@@ -86,7 +85,8 @@ export class OnlineMatchSession {
     this.disposed = false;
     this.role = 'host';
 
-    const uid = this.getCurrentUid();
+    const uid = this.getPlayerUid();
+    this.activeUid = uid;
     const hostName = this.sanitizeName(params.hostName);
     const hostFighterId = this.sanitizeFighterId(params.hostFighterId);
     const roundSeconds = [60, 90, 120, 180].includes(params.roundSeconds)
@@ -155,7 +155,8 @@ export class OnlineMatchSession {
     this.role = 'guest';
     this.roomCode = cleanCode;
 
-    const uid = this.getCurrentUid();
+    const uid = this.getPlayerUid();
+    this.activeUid = uid;
     const roomRef = doc(db, 'rooms', cleanCode);
     const roomPath = `rooms/${cleanCode}`;
 
@@ -275,8 +276,7 @@ export class OnlineMatchSession {
     const now = performance.now();
     if (now - this.lastStateWriteAt < 150) return;
     this.lastStateWriteAt = now;
-    const uid = auth.currentUser?.uid;
-    if (!uid) return;
+    const uid = this.activeUid || this.getPlayerUid();
     const sigRef = doc(db, 'rooms', this.roomCode, 'signals', 'host_state');
     void setDoc(sigRef, {
       uid,
@@ -317,8 +317,7 @@ export class OnlineMatchSession {
     const now = performance.now();
     if (!params.immediate && now - this.lastInputWriteAt < 110) return;
     this.lastInputWriteAt = now;
-    const uid = auth.currentUser?.uid;
-    if (!uid) return;
+    const uid = this.activeUid || this.getPlayerUid();
     const sigRef = doc(db, 'rooms', this.roomCode, 'signals', 'guest_input');
     void setDoc(sigRef, {
       uid,
@@ -629,6 +628,7 @@ export class OnlineMatchSession {
     this.lastSeenRemoteSeq = -1;
     this.stateSeq = 0;
     this.inputSeq = 0;
+    this.activeUid = '';
     this.transport = 'connecting';
   }
 

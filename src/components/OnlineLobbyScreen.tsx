@@ -24,6 +24,7 @@ interface OnlineLobbyScreenProps {
   soundEnabled: boolean;
   firebaseUser: User | null;
   authBusy: boolean;
+  playerName: string;
   selectedFighterId: string;
   selectedArenaId: ArenaId;
   unlockedFighterIds: string[];
@@ -34,6 +35,7 @@ interface OnlineLobbyScreenProps {
   errorMsg: string | null;
   onToggleSound: () => void;
   onBack: () => void;
+  onChangePlayerName: (name: string) => void;
   onSignInGoogle: () => void;
   onSignOut: () => void;
   onCreateRoom: (fighterId: string, arenaId: ArenaId) => void;
@@ -50,6 +52,7 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
   soundEnabled,
   firebaseUser,
   authBusy,
+  playerName,
   selectedFighterId,
   selectedArenaId,
   unlockedFighterIds,
@@ -60,6 +63,7 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
   errorMsg,
   onToggleSound,
   onBack,
+  onChangePlayerName,
   onSignInGoogle,
   onSignOut,
   onCreateRoom,
@@ -75,6 +79,7 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
 
   const availableFighters = FIGHTERS.filter((f) => unlockedFighterIds.includes(f.id));
   const myFighter = getFighterById(selectedFighterId);
+  const activeDisplayName = firebaseUser?.displayName || playerName || 'Polvon';
 
   const handleCopyCode = () => {
     if (!room?.roomCode) return;
@@ -99,61 +104,76 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
       />
 
       <div className="flex-1 overflow-y-auto touch-pan-y flex items-center justify-center pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
-        {!firebaseUser ? (
-          <div className="dark-panel panel-gold-edge rounded-2xl p-6 sm:p-8 max-w-md w-full text-center">
-            <div className="w-16 h-16 rounded-full bg-amber-400/15 border border-amber-400/50 mx-auto mb-4 flex items-center justify-center">
-              <Users className="w-8 h-8 text-amber-300" />
-            </div>
-            <h2 className="font-display text-xl sm:text-2xl font-bold gold-text mb-2">
-              DO‘STLAR BILAN ONLAYN KURASH
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-300 mb-6 leading-relaxed">
-              6 xonali maxfiy kod orqali boshqa telefon yoki kompyuterdagi raqib bilan jonli
-              bellashish uchun Google akkauntingiz bilan kiring.
-            </p>
-            <button
-              type="button"
-              disabled={authBusy}
-              onClick={() => {
-                soundEngine.playUiClick();
-                onSignInGoogle();
-              }}
-              className="gold-btn w-full h-12 rounded-xl font-extrabold text-[#1a1103] text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-            >
-              <LogIn className="w-5 h-5" />
-              <span>{authBusy ? 'Kirilmoqda...' : 'Google bilan kirish'}</span>
-            </button>
-          </div>
-        ) : !room ? (
+        {!room ? (
           <div className="w-full max-w-4xl flex flex-col gap-3 sm:gap-4">
-            {/* Signed-in bar */}
-            <div className="dark-panel rounded-xl px-4 py-2.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
+            {/* Player Identity & Optional Google Sign-In bar (never blocks online play) */}
+            <div className="dark-panel rounded-xl px-3.5 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <div className="w-8 h-8 rounded-full bg-amber-400/20 border border-amber-400/50 flex items-center justify-center text-xs font-bold text-amber-300 shrink-0">
-                  {(firebaseUser.displayName?.[0] || 'P').toUpperCase()}
+                  {(activeDisplayName[0] || 'P').toUpperCase()}
                 </div>
-                <div className="min-w-0">
-                  <div className="text-xs sm:text-sm font-bold text-white truncate">
-                    {firebaseUser.displayName || 'Kurashchi'}
+                <div className="min-w-0 flex-1">
+                  {firebaseUser ? (
+                    <div className="text-xs sm:text-sm font-bold text-white truncate">
+                      {activeDisplayName}
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        maxLength={28}
+                        value={playerName}
+                        onChange={(e) => onChangePlayerName(e.target.value)}
+                        placeholder="Ismingiz (Polvon)"
+                        className="w-36 sm:w-48 px-2.5 py-1 rounded-lg bg-slate-950/90 border border-white/15 focus:border-amber-400 focus:outline-none text-xs sm:text-sm font-bold text-white"
+                      />
+                    </div>
+                  )}
+                  <div
+                    className={`text-[10px] truncate mt-0.5 flex items-center gap-1 ${
+                      firebaseUser ? 'text-emerald-300' : 'text-amber-300'
+                    }`}
+                  >
+                    <Users className="w-3 h-3 shrink-0" />
+                    <span>
+                      {firebaseUser
+                        ? 'Google hisobi ulangan • Onlayn tayyor'
+                        : 'Mehmon rejimi • Google-siz ham kod orqali o‘ynash tayyor'}
+                    </span>
                   </div>
-                  <div className="text-[10px] text-emerald-300 truncate">Onlayn tayyor</div>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playUiClick();
-                  onSignOut();
-                }}
-                className="px-3 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-white/10 text-[11px] font-semibold text-slate-300 flex items-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Chiqish</span>
-              </button>
+
+              {firebaseUser ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    onSignOut();
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-white/10 text-[11px] font-semibold text-slate-300 flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Chiqish</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    onSignInGoogle();
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-amber-400/40 text-[11px] font-bold text-amber-200 flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-60"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>{authBusy ? 'Kirilmoqda...' : 'Google (ixtiyoriy)'}</span>
+                </button>
+              )}
             </div>
 
             {errorMsg && (
-              <div className="rounded-xl bg-rose-950/75 border border-rose-400/50 px-4 py-2.5 text-xs sm:text-sm text-rose-200 font-semibold text-center">
+              <div className="rounded-xl bg-rose-950/80 border border-rose-400/55 px-4 py-2.5 text-xs sm:text-sm text-rose-100 font-semibold text-center leading-relaxed">
                 {errorMsg}
               </div>
             )}

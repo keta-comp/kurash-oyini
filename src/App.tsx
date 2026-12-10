@@ -13,7 +13,13 @@ import { TitleScreen } from './components/TitleScreen';
 import { TournamentScreen } from './components/TournamentScreen';
 import { VsScreen } from './components/VsScreen';
 import { ACHIEVEMENTS, FIGHTERS, getFighterById, OUTFITS } from './data/gameData';
-import { auth, signInWithGoogle, signOutUser, subscribeAuth } from './firebase';
+import {
+  auth,
+  formatFirebaseAuthError,
+  signInWithGoogle,
+  signOutUser,
+  subscribeAuth,
+} from './firebase';
 import { publishGlobalGLBToCloud, syncGlobalModelFromCloud } from './services/globalModelSync';
 import { OnlineMatchSession, OnlineTransportMode } from './services/onlineMatch';
 import {
@@ -456,15 +462,17 @@ export default function App() {
     }));
   };
 
-  const handleSignInGoogle = async () => {
+  const handleSignInGoogle = async (): Promise<User | null> => {
     setAuthBusy(true);
     setOnlineError(null);
     try {
       const user = await signInWithGoogle();
       setFirebaseUser(user);
+      return user;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google kirish bekor qilindi';
+      const msg = formatFirebaseAuthError(err);
       setOnlineError(msg);
+      return null;
     } finally {
       setAuthBusy(false);
     }
@@ -474,7 +482,13 @@ export default function App() {
     const rec = await getPersistedGLB(GLOBAL_GLB_KEY);
     if (!rec) return;
     if (!auth.currentUser) {
-      await handleSignInGoogle();
+      try {
+        const u = await signInWithGoogle();
+        setFirebaseUser(u);
+      } catch (err) {
+        setCloudStatus(formatFirebaseAuthError(err));
+        return;
+      }
     }
     if (!auth.currentUser) return;
     setCloudProgress(0);
@@ -616,6 +630,7 @@ export default function App() {
           soundEnabled={save.settings.soundEnabled}
           firebaseUser={firebaseUser}
           authBusy={authBusy}
+          playerName={save.playerName}
           selectedFighterId={save.selectedFighterId}
           selectedArenaId={save.selectedArenaId}
           unlockedFighterIds={save.unlockedFighterIds}
@@ -626,6 +641,7 @@ export default function App() {
           errorMsg={onlineError}
           onToggleSound={handleToggleSound}
           onBack={() => setScreen('mode')}
+          onChangePlayerName={(name) => updateSave((prev) => ({ ...prev, playerName: name }))}
           onSignInGoogle={() => void handleSignInGoogle()}
           onSignOut={() => {
             void cleanupOnlineSession();

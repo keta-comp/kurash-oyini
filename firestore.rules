@@ -31,6 +31,17 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isGuestSessionId(uid) {
+      return uid is string && uid.size() >= 10 && uid.size() <= 96 && uid.matches('^guest_[a-zA-Z0-9_\\-]+$');
+    }
+
+    function matchesCallerOrGuest(expectedUid) {
+      return expectedUid is string && (
+        (isVerifiedUser() && expectedUid == request.auth.uid)
+        || isGuestSessionId(expectedUid)
+      );
+    }
+
     function isValidSiteAsset(data) {
       return data.keys().hasAll([
         'slotKey',
@@ -117,11 +128,11 @@ service cloud.firestore {
         'updatedAt'
       ])
       && data.roomCode == roomCode
-      && data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128
+      && data.hostUid is string && data.hostUid.size() >= 8 && data.hostUid.size() <= 128 && data.hostUid.matches('^[a-zA-Z0-9_\\-]+$')
       && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 48
       && data.hostFighterId is string && data.hostFighterId.size() >= 1 && data.hostFighterId.size() <= 40
       && data.hostFighterId.matches('^[a-z0-9_]+$')
-      && (data.guestUid == null || (data.guestUid is string && data.guestUid.size() >= 1 && data.guestUid.size() <= 128))
+      && (data.guestUid == null || (data.guestUid is string && data.guestUid.size() >= 8 && data.guestUid.size() <= 128 && data.guestUid.matches('^[a-zA-Z0-9_\\-]+$')))
       && (data.guestName == null || (data.guestName is string && data.guestName.size() >= 1 && data.guestName.size() <= 48))
       && (data.guestFighterId == null || (data.guestFighterId is string && data.guestFighterId.size() >= 1 && data.guestFighterId.size() <= 40 && data.guestFighterId.matches('^[a-z0-9_]+$')))
       && data.arenaId in ['sport_zali', 'aqsham_maydani', 'kegeyli_arenasi']
@@ -134,29 +145,29 @@ service cloud.firestore {
       && data.updatedAt == request.time;
     }
 
-    function isValidIceSignal(data) {
+    function isValidIceSignal(data, expectedUid) {
       return data.keys().hasAll(['uid', 'seq', 'candidates', 'updatedAt'])
       && data.keys().hasOnly(['uid', 'seq', 'candidates', 'updatedAt'])
-      && data.uid == request.auth.uid
+      && data.uid == expectedUid
       && data.seq is int && data.seq >= 0 && data.seq <= 1000000000
       && data.candidates is list && data.candidates.size() <= 40
       && (data.candidates.size() == 0 || (data.candidates[0] is string && data.candidates[0].size() <= 512))
       && data.updatedAt == request.time;
     }
 
-    function isValidHostStateSignal(data) {
+    function isValidHostStateSignal(data, expectedUid) {
       return data.keys().hasAll(['uid', 'seq', 'state', 'updatedAt'])
       && data.keys().hasOnly(['uid', 'seq', 'state', 'updatedAt'])
-      && data.uid == request.auth.uid
+      && data.uid == expectedUid
       && data.seq is int && data.seq >= 0 && data.seq <= 1000000000
       && data.state is map && data.state.keys().size() <= 32
       && data.updatedAt == request.time;
     }
 
-    function isValidGuestInputSignal(data) {
+    function isValidGuestInputSignal(data, expectedUid) {
       return data.keys().hasAll(['uid', 'seq', 'moveX', 'moveZ', 'action', 'techniqueId', 'actionSeq', 'updatedAt'])
       && data.keys().hasOnly(['uid', 'seq', 'moveX', 'moveZ', 'action', 'techniqueId', 'actionSeq', 'updatedAt'])
-      && data.uid == request.auth.uid
+      && data.uid == expectedUid
       && data.seq is int && data.seq >= 0 && data.seq <= 1000000000
       && (data.moveX is float || data.moveX is int) && data.moveX >= -1.1 && data.moveX <= 1.1
       && (data.moveZ is float || data.moveZ is int) && data.moveZ >= -1.1 && data.moveZ <= 1.1
@@ -201,12 +212,11 @@ service cloud.firestore {
 
     // 6-digit Room-Code Multiplayer Match Rooms (direct get only, zero list scraping)
     match /rooms/{roomCode} {
-      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+      allow get: if isValidRoomCode(roomCode);
 
-      allow create: if isVerifiedUser()
-        && isValidRoomCode(roomCode)
+      allow create: if isValidRoomCode(roomCode)
         && isValidRoom(incoming(), roomCode)
-        && incoming().hostUid == request.auth.uid
+        && matchesCallerOrGuest(incoming().hostUid)
         && incoming().guestUid == null
         && incoming().guestName == null
         && incoming().guestFighterId == null
@@ -214,8 +224,7 @@ service cloud.firestore {
         && incoming().winnerSlot == null
         && incoming().createdAt == request.time;
 
-      allow update: if isVerifiedUser()
-        && isValidRoomCode(roomCode)
+      allow update: if isValidRoomCode(roomCode)
         && isValidRoom(incoming(), roomCode)
         && existing().status != 'finished'
         && incoming().roomCode == existing().roomCode
@@ -224,13 +233,13 @@ service cloud.firestore {
         && (
           // Action 1: Host updates WebRTC offer, arena, fighter, or round timer while waiting/ready
           (
-            existing().hostUid == request.auth.uid
+            matchesCallerOrGuest(existing().hostUid)
             && incoming().diff(existing()).affectedKeys().hasOnly(['hostOfferSdp', 'arenaId', 'roundSeconds', 'hostFighterId', 'updatedAt'])
           )
           ||
           // Action 2: Host starts match once guest is in room
           (
-            existing().hostUid == request.auth.uid
+            matchesCallerOrGuest(existing().hostUid)
             && existing().guestUid != null
             && incoming().status == 'playing'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'arenaId', 'roundSeconds', 'hostFighterId', 'hostOfferSdp', 'updatedAt'])
@@ -240,62 +249,62 @@ service cloud.firestore {
           (
             existing().status == 'waiting'
             && existing().guestUid == null
-            && incoming().guestUid == request.auth.uid
+            && matchesCallerOrGuest(incoming().guestUid)
             && incoming().status == 'ready'
             && incoming().diff(existing()).affectedKeys().hasOnly(['guestUid', 'guestName', 'guestFighterId', 'guestAnswerSdp', 'status', 'updatedAt'])
           )
           ||
           // Action 4: Joined guest sends WebRTC answer or updates chosen fighter
           (
-            existing().guestUid == request.auth.uid
+            matchesCallerOrGuest(existing().guestUid)
             && incoming().guestUid == existing().guestUid
             && incoming().diff(existing()).affectedKeys().hasOnly(['guestAnswerSdp', 'guestFighterId', 'status', 'updatedAt'])
           )
           ||
           // Action 5: Host or guest concludes/closes match
           (
-            (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid)
+            (matchesCallerOrGuest(existing().hostUid) || matchesCallerOrGuest(existing().guestUid))
             && incoming().status == 'finished'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'winnerSlot', 'updatedAt'])
           )
         );
 
-      allow delete: if isVerifiedUser()
-        && isValidRoomCode(roomCode)
+      allow delete: if isValidRoomCode(roomCode)
+        && isVerifiedUser()
         && existing().hostUid == request.auth.uid;
 
       match /signals/{signalId} {
-        allow get: if isSignedIn()
-          && isValidRoomCode(roomCode)
+        allow get: if isValidRoomCode(roomCode)
           && isValidId(signalId)
           && signalId in ['host_ice', 'guest_ice', 'host_state', 'guest_input']
-          && (
-            get(/databases/$(database)/documents/rooms/$(roomCode)).data.hostUid == request.auth.uid
-            || get(/databases/$(database)/documents/rooms/$(roomCode)).data.guestUid == request.auth.uid
-          );
+          && exists(/databases/$(database)/documents/rooms/$(roomCode));
 
-        allow create, update: if isVerifiedUser()
-          && isValidRoomCode(roomCode)
+        allow create, update: if isValidRoomCode(roomCode)
           && isValidId(signalId)
+          && exists(/databases/$(database)/documents/rooms/$(roomCode))
           && (
             (
-              signalId in ['host_ice', 'host_state']
-              && (
-                (signalId == 'host_ice' && isValidIceSignal(incoming()))
-                || (signalId == 'host_state' && isValidHostStateSignal(incoming()))
-              )
-              && exists(/databases/$(database)/documents/rooms/$(roomCode))
-              && get(/databases/$(database)/documents/rooms/$(roomCode)).data.hostUid == request.auth.uid
+              signalId == 'host_ice'
+              && matchesCallerOrGuest(get(/databases/$(database)/documents/rooms/$(roomCode)).data.hostUid)
+              && isValidIceSignal(incoming(), get(/databases/$(database)/documents/rooms/$(roomCode)).data.hostUid)
             )
             ||
             (
-              signalId in ['guest_ice', 'guest_input']
-              && (
-                (signalId == 'guest_ice' && isValidIceSignal(incoming()))
-                || (signalId == 'guest_input' && isValidGuestInputSignal(incoming()))
-              )
-              && exists(/databases/$(database)/documents/rooms/$(roomCode))
-              && get(/databases/$(database)/documents/rooms/$(roomCode)).data.guestUid == request.auth.uid
+              signalId == 'host_state'
+              && matchesCallerOrGuest(get(/databases/$(database)/documents/rooms/$(roomCode)).data.hostUid)
+              && isValidHostStateSignal(incoming(), get(/databases/$(database)/documents/rooms/$(roomCode)).data.hostUid)
+            )
+            ||
+            (
+              signalId == 'guest_ice'
+              && matchesCallerOrGuest(get(/databases/$(database)/documents/rooms/$(roomCode)).data.guestUid)
+              && isValidIceSignal(incoming(), get(/databases/$(database)/documents/rooms/$(roomCode)).data.guestUid)
+            )
+            ||
+            (
+              signalId == 'guest_input'
+              && matchesCallerOrGuest(get(/databases/$(database)/documents/rooms/$(roomCode)).data.guestUid)
+              && isValidGuestInputSignal(incoming(), get(/databases/$(database)/documents/rooms/$(roomCode)).data.guestUid)
             )
           );
       }
