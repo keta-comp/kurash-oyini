@@ -153,11 +153,6 @@ export default function App() {
 
   useEffect(() => {
     soundEngine.preloadToasty();
-    const img = new Image();
-    img.src = '/assets/aistudio/_________________21____________________cf991b3c.png';
-    if (typeof img.decode === 'function') {
-      img.decode().catch(() => {});
-    }
   }, []);
 
   useEffect(() => {

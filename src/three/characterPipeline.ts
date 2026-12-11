@@ -628,7 +628,9 @@ function retargetClipToSkeleton(
         values[i + 1] = vOut.y;
         values[i + 2] = vOut.z;
       }
-      newTracks.push(new THREE.VectorKeyframeTrack(track.name, track.times, values));
+      newTracks.push(
+        new THREE.VectorKeyframeTrack(track.name, track.times, values, track.getInterpolation()),
+      );
     } else if (prop === '.quaternion') {
       const restWorldQ = tPoseWorldQuats.get(boneName);
       const parentWorldInv = tPoseParentWorldQuatInvs.get(boneName);

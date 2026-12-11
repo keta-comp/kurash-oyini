@@ -130,11 +130,38 @@ export function createWrestlerRig(
     return cached;
   };
 
+  const getDefaultFadeDuration = (key: KurashClipName): number => {
+    switch (key) {
+      case 'zarba':
+      case 'tepish':
+      case 'qochish':
+      case 'hit':
+      case 'ushlash':
+      case 'balance_break':
+        return 0.065;
+      case 'hip_throw':
+      case 'shoulder_throw':
+      case 'leg_trip':
+      case 'foot_sweep':
+      case 'lifting_throw':
+      case 'side_throw':
+      case 'backward_takedown':
+      case 'usul':
+      case 'falling_forward':
+      case 'falling_backward':
+      case 'thrown':
+      case 'knockdown':
+        return 0.085;
+      default:
+        return 0.14;
+    }
+  };
+
   const playAction: WrestlerRig['playAction'] = (action, opts) => {
     const targetKey = mapActionToClipName(action);
     const forceRestart = opts?.forceRestart ?? false;
     const speedScale = opts?.speedScale ?? 1;
-    const fadeDuration = opts?.fadeDuration ?? 0.14;
+    const fadeDuration = opts?.fadeDuration ?? getDefaultFadeDuration(targetKey);
 
     if (currentKey === targetKey && !forceRestart) {
       if (currentAnimAction) {

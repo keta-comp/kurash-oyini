@@ -1126,7 +1126,12 @@ export class KuresEngine {
         }
         return;
       }
-      if (dist <= 1.15 && dot >= 0.5) {
+      // Allow crisp combo follow-up right after landing a strike or kick!
+      const canComboIntoGrapple =
+        (actor.action === 'zarba' || actor.action === 'tepish') &&
+        actor.hitApplied &&
+        actor.actionTimer >= actor.actionDuration * 0.44;
+      if (dist <= 1.28 && dot >= 0.46 && (canComboIntoGrapple || actor.stunTimer <= 0)) {
         const chosen = slot === 1 ? this.selectedTechniqueId : this.guestSelectedTechniqueId;
         this.enterGrapple(actor, opponent, false);
         if (this.grapple) {
@@ -1136,7 +1141,7 @@ export class KuresEngine {
         return;
       }
       // Out of real hand-to-collar contact -> perform closing ushlash step-in instead of grabbing from afar
-      if (slot === 1 && dist > 1.55) {
+      if (slot === 1 && dist > 1.72) {
         this.emitCalloutWorld(actor.x, 1.95, actor.z, 'YAQINROQ KELING!', '#fbbf24');
       }
       this.startAction(actor, 'ushlash');
@@ -1183,13 +1188,13 @@ export class KuresEngine {
       return false;
     }
 
-    // If not in grapple yet, only auto-clinch at genuine close chest-to-arm reach
+    // If not in grapple yet, auto-clinch cleanly when within real close arm reach
     if (!this.grapple) {
       const dx = defender.x - attacker.x;
       const dz = defender.z - attacker.z;
       const dist = Math.hypot(dx, dz);
       const dot = (dx * Math.sin(attacker.yaw) + dz * Math.cos(attacker.yaw)) / Math.max(0.01, dist);
-      if (dist > 1.15 || dot < 0.5 || attacker.stunTimer > 0 || defender.groundedTimer > 0) {
+      if (dist > 1.28 || dot < 0.46 || attacker.stunTimer > 0 || defender.groundedTimer > 0) {
         return this.startAction(attacker, 'ushlash');
       }
       this.enterGrapple(attacker, defender, false);
@@ -1223,10 +1228,10 @@ export class KuresEngine {
     attacker.action = tech.animClip;
     attacker.actionTimer = 0;
     attacker.actionDuration = tech.duration / fatiguedScale;
-    attacker.rig.playAction(tech.animClip, { forceRestart: true, speedScale: fatiguedScale });
+    attacker.rig.playAction(tech.animClip, { forceRestart: true, speedScale: fatiguedScale, fadeDuration: 0.08 });
 
     defender.action = 'hit';
-    defender.rig.playAction('hit', { forceRestart: true, fadeDuration: 0.08 });
+    defender.rig.playAction('hit', { forceRestart: true, fadeDuration: 0.07 });
     soundEngine.playWhoosh(210);
     this.pushHudSnapshot(true);
     return true;
@@ -1234,16 +1239,25 @@ export class KuresEngine {
 
   private startAction(actor: ActorState, action: CombatActionType): boolean {
     if (actor.stunTimer > 0 || actor.groundedTimer > 0) return false;
-    if (actor.action !== 'idle' && actor.action !== 'move' && actor.action !== 'run') return false;
+
+    // Allow responsive combo chaining out of hit-confirmed strikes/kicks into Ushlash or Dodge!
+    const isNeutralState = actor.action === 'idle' || actor.action === 'move' || actor.action === 'run';
+    const isHitComboCancel =
+      (actor.action === 'zarba' || actor.action === 'tepish') &&
+      actor.hitApplied &&
+      actor.actionTimer >= actor.actionDuration * 0.46 &&
+      (action === 'ushlash' || action === 'qochish');
+    if (!isNeutralState && !isHitComboCancel) return false;
+
     if (action !== 'zarba' && action !== 'ushlash' && action !== 'tepish' && action !== 'qochish') {
       return false;
     }
 
     const costs: Record<'zarba' | 'ushlash' | 'tepish' | 'qochish', number> = {
-      zarba: 11,
-      ushlash: 14,
-      tepish: 15,
-      qochish: 14,
+      zarba: 10,
+      ushlash: 13,
+      tepish: 14,
+      qochish: 13,
     };
     const cost = costs[action];
     if (actor.stamina < cost) return false;
@@ -1255,20 +1269,35 @@ export class KuresEngine {
 
     if (action === 'zarba') {
       actor.actionDuration = 0.42;
-      soundEngine.playWhoosh(320);
+      soundEngine.playWhoosh(330);
     } else if (action === 'ushlash') {
-      actor.actionDuration = 0.46;
-      soundEngine.playWhoosh(240);
+      actor.actionDuration = 0.44;
+      soundEngine.playWhoosh(250);
     } else if (action === 'tepish') {
-      actor.actionDuration = 0.56;
-      soundEngine.playWhoosh(210);
+      actor.actionDuration = 0.54;
+      soundEngine.playWhoosh(215);
     } else if (action === 'qochish') {
       actor.actionDuration = 0.34;
       actor.invulnTimer = 0.28;
-      soundEngine.playWhoosh(440);
-      this.spawnBurst(actor.x, 0.2, actor.z, 6, false);
+      // Set initial burst velocity right at dodge start for smooth exponential dash decay
+      const inputVec = actor.slot === 1 ? this.readP1Input() : this.gameMode === 'local2p' ? this.readP2Input() : { x: 0, z: 0 };
+      const inLen = Math.hypot(inputVec.x, inputVec.z);
+      if (inLen > 0.2) {
+        actor.vx = (inputVec.x / inLen) * 7.6;
+        actor.vz = (inputVec.z / inLen) * 7.6;
+      } else {
+        const side = actor.slot === 1 ? 1 : -1;
+        const fx = Math.sin(actor.yaw);
+        const fz = Math.cos(actor.yaw);
+        const lx = fz;
+        const lz = -fx;
+        actor.vx = (-fx * 0.72 + lx * side * 0.68) * 7.2;
+        actor.vz = (-fz * 0.72 + lz * side * 0.68) * 7.2;
+      }
+      soundEngine.playWhoosh(450);
+      this.spawnBurst(actor.x, 0.18, actor.z, 7, false);
     }
-    actor.rig.playAction(action, { forceRestart: true });
+    actor.rig.playAction(action, { forceRestart: true, fadeDuration: 0.06 });
     return true;
   }
 
@@ -2220,14 +2249,32 @@ export class KuresEngine {
       return;
     }
 
-    // Coupled pair movement & circling while keeping exact 0.84m chest-to-chest grip distance
-    const midX = (this.p1.x + this.p2.x) * 0.5 + p1InX * 0.9 * dt;
-    const midZ = (this.p1.z + this.p2.z) * 0.5 + p1InZ * 0.9 * dt;
+    // Coupled pair tug-of-war movement & circling while keeping exact chest-to-chest grip distance
+    let oppInX = 0;
+    let oppInZ = 0;
+    if (this.gameMode === 'local2p') {
+      const p2In = this.readP2Input();
+      oppInX = p2In.x;
+      oppInZ = p2In.z;
+    } else if (this.gameMode === 'online') {
+      oppInX = this.remoteMoveVec.x;
+      oppInZ = this.remoteMoveVec.z;
+    } else {
+      // AI gently pushes back or circles dynamically during clinch jockeying
+      const sway = Math.sin(this.elapsedTime * 3.1) * 0.55;
+      oppInX = sway;
+      oppInZ = Math.cos(this.elapsedTime * 2.3) * 0.35;
+    }
+
+    const netPushX = p1InX * 1.05 - oppInX * 0.55;
+    const netPushZ = p1InZ * 1.05 - oppInZ * 0.55;
+    const midX = (this.p1.x + this.p2.x) * 0.5 + netPushX * 0.92 * dt;
+    const midZ = (this.p1.z + this.p2.z) * 0.5 + netPushZ * 0.92 * dt;
     const [clampedMidX, clampedMidZ] = clampToMat(midX, midZ);
 
     const dx = this.p2.x - this.p1.x;
     const dz = this.p2.z - this.p1.z;
-    const angle = Math.atan2(dx, dz) + p1InX * 0.35 * dt;
+    const angle = Math.atan2(dx, dz) + (p1InX * 0.42 - oppInX * 0.22) * dt;
     const nx = Math.sin(angle);
     const nz = Math.cos(angle);
 
@@ -2236,7 +2283,7 @@ export class KuresEngine {
     const targetP2X = clampedMidX + nx * (CLINCH_DISTANCE * 0.5);
     const targetP2Z = clampedMidZ + nz * (CLINCH_DISTANCE * 0.5);
 
-    const k = 1 - Math.exp(-15 * dt);
+    const k = 1 - Math.exp(-16 * dt);
     this.p1.x = THREE.MathUtils.lerp(this.p1.x, targetP1X, k);
     this.p1.z = THREE.MathUtils.lerp(this.p1.z, targetP1Z, k);
     this.p2.x = THREE.MathUtils.lerp(this.p2.x, targetP2X, k);
@@ -2374,11 +2421,8 @@ export class KuresEngine {
       const prog = Math.min(1, actor.actionTimer / actor.actionDuration);
 
       if (actor.action === 'qochish') {
-        const len = Math.hypot(inX, inZ);
-        const dirX = len > 0.2 ? inX / len : -Math.sin(actor.yaw);
-        const dirZ = len > 0.2 ? inZ / len : -Math.cos(actor.yaw);
-        actor.vx = dirX * 7.0;
-        actor.vz = dirZ * 7.0;
+        actor.vx *= Math.exp(-5.5 * dt);
+        actor.vz *= Math.exp(-5.5 * dt);
       } else if (actor.action === 'zarba' || actor.action === 'ushlash' || actor.action === 'tepish') {
         const dxOpp = opponent.x - actor.x;
         const dzOpp = opponent.z - actor.z;
@@ -2388,34 +2432,34 @@ export class KuresEngine {
         const facingDot = dirToOppX * Math.sin(actor.yaw) + dirToOppZ * Math.cos(actor.yaw);
 
         // Track toward opponent center on approach so grabs & strikes never brush past the flank
-        if (prog < 0.45 && facingDot > -0.2) {
+        if (prog < 0.46 && facingDot > -0.25) {
           const aimYaw = Math.atan2(dxOpp, dzOpp);
           let diff = aimYaw - actor.yaw;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
-          actor.yaw += diff * (1 - Math.exp(-16 * dt));
+          actor.yaw += diff * (1 - Math.exp(-18 * dt));
         }
 
-        const approachEnd = actor.action === 'tepish' ? 0.36 : 0.44;
-        if (prog < approachEnd && facingDot > 0.15) {
-          const stopDist = actor.action === 'ushlash' ? 0.56 : actor.action === 'zarba' ? 0.62 : 0.68;
+        const approachEnd = actor.action === 'tepish' ? 0.38 : 0.48;
+        if (prog < approachEnd && facingDot > 0.1) {
+          const stopDist = actor.action === 'ushlash' ? 0.54 : actor.action === 'zarba' ? 0.6 : 0.66;
           const gap = Math.max(0, distOpp - stopDist);
-          const maxStepSpeed = actor.action === 'ushlash' ? 3.2 : actor.action === 'zarba' ? 2.3 : 1.9;
-          const stepSpeed = Math.min(maxStepSpeed, gap / Math.max(0.06, dt * 3.5));
+          const maxStepSpeed = actor.action === 'ushlash' ? 3.8 : actor.action === 'zarba' ? 2.6 : 2.1;
+          const stepSpeed = Math.min(maxStepSpeed, gap / Math.max(0.05, dt * 3.2));
           actor.vx = dirToOppX * stepSpeed;
           actor.vz = dirToOppZ * stepSpeed;
         } else {
-          actor.vx *= Math.exp(-12 * dt);
-          actor.vz *= Math.exp(-12 * dt);
+          actor.vx *= Math.exp(-13 * dt);
+          actor.vz *= Math.exp(-13 * dt);
         }
       } else {
         actor.vx *= Math.exp(-10 * dt);
         actor.vz *= Math.exp(-10 * dt);
       }
 
-      const hitWindow = actor.action === 'zarba' ? 0.36
-        : actor.action === 'ushlash' ? 0.42
-        : actor.action === 'tepish' ? 0.44
+      const hitWindow = actor.action === 'zarba' ? 0.38
+        : actor.action === 'ushlash' ? 0.45
+        : actor.action === 'tepish' ? 0.42
         : 2;
 
       if (!actor.hitApplied && prog >= hitWindow) {
@@ -2440,7 +2484,7 @@ export class KuresEngine {
     actor.rig.playAction(actor.action, {
       speedScale:
         actor.action === 'move' || actor.action === 'run'
-          ? Math.max(0.72, speedNorm * 1.12)
+          ? Math.max(0.75, speedNorm * 1.15)
           : 1,
     });
     actor.rig.update(dt);
@@ -2451,17 +2495,17 @@ export class KuresEngine {
     const dz = defender.z - attacker.z;
     const dist = Math.hypot(dx, dz);
 
-    // Genuine arm/foot physical reach — zero long-distance phantom grabs or strikes
-    const reach = attacker.action === 'tepish' ? 1.26
-      : attacker.action === 'ushlash' ? 1.14
-      : 1.08;
+    // Genuine arm/foot physical reach — crisp contact range matching visual punch/kick/grab
+    const reach = attacker.action === 'tepish' ? 1.32
+      : attacker.action === 'ushlash' ? 1.24
+      : 1.14;
 
     if (dist > reach || defender.groundedTimer > 0) return;
 
     const fx = Math.sin(attacker.yaw);
     const fz = Math.cos(attacker.yaw);
     const dot = (dx * fx + dz * fz) / Math.max(0.01, dist);
-    if (dot < 0.56) return;
+    if (dot < 0.5) return;
 
     if (defender.invulnTimer > 0) {
       this.emitCalloutWorld(defender.x, 1.85, defender.z, 'QOCHDI!', '#38bdf8');
@@ -2579,14 +2623,22 @@ export class KuresEngine {
       moveZ = nx * 0.78 * ai.aiStrafeDir;
     }
 
-    if (ai.aiCooldown <= 0 && dist < 1.38 && ai.stunTimer <= 0 && target.groundedTimer <= 0) {
+    // Smart AI combo & attack selection (mixes sweeps, collar strikes, and grabs smoothly)
+    const canAiFollowup =
+      ai.action === 'zarba' && ai.hitApplied && ai.actionTimer >= ai.actionDuration * 0.48 && dist < 1.32;
+    if (
+      ((ai.aiCooldown <= 0 && dist < 1.44) || canAiFollowup) &&
+      ai.stunTimer <= 0 &&
+      target.groundedTimer <= 0
+    ) {
       const roll = Math.random();
       let chosen: CombatActionType = 'zarba';
-      if (roll < 0.48) chosen = 'ushlash';
-      else if (roll < 0.72) chosen = 'tepish';
+      if (canAiFollowup) chosen = 'ushlash';
+      else if (roll < 0.46) chosen = 'ushlash';
+      else if (roll < 0.74) chosen = 'tepish';
 
       if (this.startAction(ai, chosen)) {
-        ai.aiCooldown = (0.62 + Math.random() * 0.5) / diffScale;
+        ai.aiCooldown = (0.56 + Math.random() * 0.48) / diffScale;
       }
     }
 

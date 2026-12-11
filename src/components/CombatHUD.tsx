@@ -14,7 +14,6 @@ import {
 import { FighterPortrait } from './FighterPortrait';
 import { toggleFullscreenLandscape } from './LandscapeGate';
 
-const TOASTY_IMAGE_URL = '/assets/aistudio/_________________21____________________cf991b3c.png';
 const TOASTY_DELAY_MS = 4000;
 const TOASTY_DURATION_MS = 1900;
 
@@ -88,11 +87,6 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
 
   useEffect(() => {
     soundEngine.preloadToasty();
-    const img = new Image();
-    img.src = TOASTY_IMAGE_URL;
-    if (typeof img.decode === 'function') {
-      img.decode().catch(() => {});
-    }
     return () => {
       if (hideToastyTimerRef.current !== null) {
         window.clearTimeout(hideToastyTimerRef.current);
@@ -626,24 +620,16 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
         </div>
       </div>
 
-      {/* Mortal Kombat style TOASTY! easter-egg popup (always mounted & pre-decoded so frame 1 paints instantly) */}
+      {/* Mortal Kombat style TOASTY! text popup */}
       <div
         aria-hidden="true"
         data-toasty-run={toastyAnimKey}
-        className={`pointer-events-none fixed right-0 bottom-[212px] sm:bottom-[224px] md:bottom-[242px] short:bottom-[128px] z-20 flex items-end justify-end pr-[max(0.25rem,env(safe-area-inset-right))] select-none ${
+        className={`pointer-events-none fixed right-0 bottom-[212px] sm:bottom-[224px] md:bottom-[242px] short:bottom-[128px] z-20 flex items-end justify-end pr-[max(0.75rem,env(safe-area-inset-right))] select-none ${
           toastyVisible ? 'animate-toasty' : 'opacity-0 translate-x-[130%]'
         }`}
       >
-        <div className="relative flex flex-col items-end">
-          <img
-            src={TOASTY_IMAGE_URL}
-            alt="TOASTY!"
-            loading="eager"
-            decoding="sync"
-            draggable={false}
-            className="w-36 sm:w-44 md:w-52 short:w-28 h-auto object-contain drop-shadow-[0_10px_24px_rgba(0,0,0,0.88)]"
-          />
-          <div className="absolute -left-4 sm:-left-6 bottom-2 sm:bottom-3 -rotate-6 font-display italic font-black text-amber-300 text-xl sm:text-2xl md:text-3xl short:text-lg tracking-wider [text-shadow:0_3px_0_#1c0f02,0_6px_14px_rgba(0,0,0,0.95)]">
+        <div className="dark-panel panel-gold-edge -rotate-6 px-4 py-2 sm:px-5 sm:py-2.5 short:px-3.5 short:py-1.5 rounded-xl border-amber-400 shadow-[0_10px_28px_rgba(0,0,0,0.88)]">
+          <div className="font-display italic font-black text-amber-300 text-2xl sm:text-3xl md:text-4xl short:text-xl tracking-wider leading-none [text-shadow:0_3px_0_#1c0f02,0_6px_14px_rgba(0,0,0,0.95)]">
             TOASTY!
           </div>
         </div>
