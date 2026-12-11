@@ -182,16 +182,21 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
         {/* Left: Fighter Identity + 3D Model Sheet Studio Controls */}
         <div className="order-2 sm:order-1 flex flex-col justify-end w-full sm:w-[34%] lg:w-[33%] sm:h-full pb-1 sm:pb-2 lg:pb-3 gap-2 shrink-0">
           <div className="dark-panel panel-gold-edge rounded-xl p-3 sm:p-3.5 lg:p-4 short:p-2.5 pointer-events-auto">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-[10px] sm:text-xs text-amber-300 font-semibold uppercase tracking-wider truncate">
-                  {activeFighter.origin}
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-11 h-11 sm:w-12 sm:h-12 short:w-9 short:h-9 rounded-lg overflow-hidden border border-amber-400/60 shrink-0 bg-slate-950">
+                  <FighterPortrait fighter={activeFighter} locked={!isUnlocked} />
                 </div>
-                <div className="font-display text-lg sm:text-xl lg:text-2xl short:text-base font-bold text-white truncate">
-                  {activeFighter.name}
-                </div>
-                <div className="text-[11px] sm:text-xs short:hidden text-slate-300 truncate">
-                  {activeFighter.title}
+                <div className="min-w-0">
+                  <div className="text-[10px] sm:text-xs text-amber-300 font-semibold uppercase tracking-wider truncate">
+                    {activeFighter.origin}
+                  </div>
+                  <div className="font-display text-lg sm:text-xl lg:text-2xl short:text-base font-bold text-white truncate">
+                    {activeFighter.name}
+                  </div>
+                  <div className="text-[11px] sm:text-xs short:hidden text-slate-300 truncate">
+                    {activeFighter.title}
+                  </div>
                 </div>
               </div>
               <button

@@ -123,6 +123,7 @@ export interface FighterConfig {
   name: string;
   title: string;
   origin: string;
+  portraitUrl?: string;
   stats: FighterStats;
   chapanColor: string;
   trimColor: string;

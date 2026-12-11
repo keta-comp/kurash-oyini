@@ -885,16 +885,17 @@ export function createBrickArchTexture(anisotropy = 4): THREE.CanvasTexture {
 }
 
 /**
- * Generates an atmospheric gradient sky dome texture for outdoor arenas.
+ * Generates an atmospheric gradient sky dome texture with layered sunlit clouds & optional twilight stars.
  */
 export function createSkyDomeTexture(
   topHex: string,
   midHex: string,
   horizonHex: string,
   anisotropy = 4,
+  options?: { stars?: boolean; warmSun?: boolean },
 ): THREE.CanvasTexture {
-  const w = 512;
-  const h = 256;
+  const w = 1024;
+  const h = 512;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -902,24 +903,453 @@ export function createSkyDomeTexture(
 
   const g = ctx.createLinearGradient(0, 0, 0, h);
   g.addColorStop(0, topHex);
-  g.addColorStop(0.45, midHex);
-  g.addColorStop(0.75, horizonHex);
+  g.addColorStop(0.38, midHex);
+  g.addColorStop(0.68, horizonHex);
   g.addColorStop(1, horizonHex);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle soft atmospheric cloud streaks
-  for (let i = 0; i < 18; i++) {
-    const cx = ((i * 97) % w);
-    const cy = 62 + ((i * 29) % 70);
-    const cg = ctx.createRadialGradient(cx, cy, 4, cx, cy, 70);
-    cg.addColorStop(0, 'rgba(255, 240, 210, 0.08)');
-    cg.addColorStop(1, 'rgba(255, 240, 210, 0)');
+  if (options?.stars) {
+    for (let i = 0; i < 160; i++) {
+      const sx = ((i * 337 + 19) % w);
+      const sy = ((i * 193 + 11) % (h * 0.42));
+      const alpha = 0.25 + ((i * 29) % 7) * 0.08;
+      const radius = i % 5 === 0 ? 1.5 : 0.9;
+      ctx.fillStyle = `rgba(255, 245, 224, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  if (options?.warmSun) {
+    const sunG = ctx.createRadialGradient(w * 0.44, h * 0.56, 10, w * 0.44, h * 0.56, 260);
+    sunG.addColorStop(0, 'rgba(255, 224, 150, 0.48)');
+    sunG.addColorStop(0.35, 'rgba(255, 165, 80, 0.22)');
+    sunG.addColorStop(1, 'rgba(255, 140, 60, 0)');
+    ctx.fillStyle = sunG;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // Soft multi-layered volumetric cloud banks
+  for (let i = 0; i < 34; i++) {
+    const cx = (i * 157 + 40) % w;
+    const cy = 96 + ((i * 67) % 150);
+    const rx = 85 + (i % 5) * 32;
+    const ry = 22 + (i % 3) * 10;
+    const cg = ctx.createRadialGradient(cx, cy, 4, cx, cy, rx);
+    const warmEdge = options?.warmSun ? '255, 226, 182' : '248, 250, 255';
+    cg.addColorStop(0, `rgba(${warmEdge}, 0.16)`);
+    cg.addColorStop(0.55, `rgba(${warmEdge}, 0.07)`);
+    cg.addColorStop(1, `rgba(${warmEdge}, 0)`);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ry / rx);
+    ctx.translate(-cx, -cy);
     ctx.fillStyle = cg;
-    ctx.fillRect(cx - 70, cy - 28, 140, 56);
+    ctx.beginPath();
+    ctx.arc(cx, cy, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   return finalizeColorTexture(canvas, anisotropy);
+}
+
+/**
+ * Polished dark terrazzo & inlaid marble concourse floor for Sport Saroyi.
+ */
+export function createStadiumFloorTexture(anisotropy = 4): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#0d1527';
+  ctx.fillRect(0, 0, size, size);
+
+  const tile = 64;
+  for (let y = 0; y < size; y += tile) {
+    for (let x = 0; x < size; x += tile) {
+      const v = ((x * 13 + y * 29) % 11) - 5;
+      ctx.fillStyle = `rgb(${15 + v}, ${24 + v}, ${43 + v})`;
+      ctx.fillRect(x + 2, y + 2, tile - 4, tile - 4);
+      // Subtle marble grain diagonal streak
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.06)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x + 6, y + tile - 8);
+      ctx.quadraticCurveTo(x + tile * 0.5, y + tile * 0.4, x + tile - 6, y + 10);
+      ctx.stroke();
+    }
+  }
+
+  // Subtle brass grout hairlines
+  ctx.strokeStyle = 'rgba(212, 154, 52, 0.16)';
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i <= size; i += tile) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(size, i);
+    ctx.stroke();
+  }
+
+  const tex = finalizeColorTexture(canvas, anisotropy);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(8, 8);
+  return tex;
+}
+
+/**
+ * Upper arena gallery & VIP skybox windows texture for Sport Saroyi.
+ */
+export function createStadiumFacadeTexture(anisotropy = 4): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const wallGrad = ctx.createLinearGradient(0, 0, 0, h);
+  wallGrad.addColorStop(0, '#070d1c');
+  wallGrad.addColorStop(0.55, '#0f1b33');
+  wallGrad.addColorStop(1, '#091121');
+  ctx.fillStyle = wallGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Vertical acoustic pilasters
+  const cols = 16;
+  const cw = w / cols;
+  for (let i = 0; i < cols; i++) {
+    const x = i * cw;
+    ctx.fillStyle = '#172544';
+    ctx.fillRect(x, 0, 12, h);
+    ctx.fillStyle = 'rgba(234, 179, 73, 0.35)';
+    ctx.fillRect(x + 12, 0, 2, h);
+
+    // Glowing VIP Skybox windows in upper gallery row
+    const wx = x + 16;
+    const ww = cw - 20;
+    const wy = 195;
+    const wh = 105;
+    const winGrad = ctx.createLinearGradient(wx, wy, wx, wy + wh);
+    winGrad.addColorStop(0, '#1e3a5f');
+    winGrad.addColorStop(0.5, '#f59e0b');
+    winGrad.addColorStop(1, '#78350f');
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(30, 58, 95, 0.6)' : winGrad;
+    ctx.globalAlpha = i % 3 === 0 ? 0.85 : 0.42;
+    ctx.fillRect(wx, wy, ww, wh);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = 'rgba(212, 154, 52, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(wx, wy, ww, wh);
+
+    // Subtle Uzbek pointed ogee arch trim inside upper acoustic niche
+    ctx.strokeStyle = 'rgba(14, 165, 233, 0.25)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(wx + 6, 168);
+    ctx.lineTo(wx + 6, 86);
+    ctx.quadraticCurveTo(wx + ww * 0.5, 42, wx + ww - 6, 86);
+    ctx.lineTo(wx + ww - 6, 168);
+    ctx.stroke();
+  }
+
+  // Illuminated digital perimeter banner ribbon along bottom edge
+  ctx.fillStyle = '#09152b';
+  ctx.fillRect(0, 344, w, 58);
+  ctx.fillStyle = '#eab349';
+  ctx.fillRect(0, 344, w, 3);
+  ctx.fillRect(0, 399, w, 3);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 26px Georgia, serif';
+  ctx.fillStyle = '#fde68a';
+  for (let i = 0; i < 4; i++) {
+    ctx.fillText('MILLIY KURASH · O‘ZBEKISTON', (i + 0.5) * (w / 4), 373);
+  }
+
+  const tex = finalizeColorTexture(canvas, anisotropy);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1);
+  return tex;
+}
+
+/**
+ * Stadium domed ceiling panel grid texture with subtle radial skylight spokes.
+ */
+export function createStadiumRoofTexture(anisotropy = 4): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, '#142547');
+  g.addColorStop(0.45, '#0b1428');
+  g.addColorStop(1, '#070c18');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+  ctx.lineWidth = 3;
+  for (let x = 0; x < w; x += 64) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, h);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(234, 179, 73, 0.24)';
+  ctx.lineWidth = 2;
+  for (let y = 48; y < h; y += 72) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
+
+  // Bright skylight oculus glow near zenith
+  const topGlow = ctx.createLinearGradient(0, 0, 0, 120);
+  topGlow.addColorStop(0, 'rgba(186, 230, 253, 0.35)');
+  topGlow.addColorStop(1, 'rgba(186, 230, 253, 0)');
+  ctx.fillStyle = topGlow;
+  ctx.fillRect(0, 0, w, 120);
+
+  const tex = finalizeColorTexture(canvas, anisotropy);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.repeat.set(2, 1);
+  return tex;
+}
+
+/**
+ * Textured dusk steppe ground with dry meadow tufts & warm compacted earth.
+ */
+export function createSteppeGroundTexture(anisotropy = 4): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#5c4331';
+  ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 4200; i++) {
+    const x = (i * 547) % size;
+    const y = (i * 313) % size;
+    const r = 2 + (i % 5);
+    ctx.fillStyle =
+      i % 4 === 0
+        ? 'rgba(122, 92, 62, 0.28)'
+        : i % 4 === 1
+          ? 'rgba(66, 74, 42, 0.26)'
+          : i % 4 === 2
+            ? 'rgba(54, 36, 24, 0.24)'
+            : 'rgba(156, 114, 72, 0.16)';
+    ctx.fillRect(x, y, r, r);
+  }
+
+  const tex = finalizeColorTexture(canvas, anisotropy);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(14, 14);
+  return tex;
+}
+
+/**
+ * Traditional Uzbek crimson, ivory & gold Suzani embroidered tapestry banner texture.
+ */
+export function createSuzaniBannerTexture(anisotropy = 4): THREE.CanvasTexture {
+  const w = 256;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#6f1620';
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.strokeStyle = '#eab349';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(10, 10, w - 20, h - 20);
+  ctx.strokeStyle = '#fef3c7';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(20, 20, w - 40, h - 40);
+
+  for (const cy of [120, 256, 392]) {
+    ctx.save();
+    ctx.translate(w / 2, cy);
+    for (let k = 0; k < 12; k++) {
+      ctx.rotate(Math.PI / 6);
+      ctx.fillStyle = k % 2 === 0 ? '#eab349' : '#0ea5e9';
+      ctx.beginPath();
+      ctx.ellipse(0, -34, 8, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath();
+    ctx.arc(0, 0, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#991b1b';
+    ctx.beginPath();
+    ctx.arc(0, 0, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  return finalizeColorTexture(canvas, anisotropy);
+}
+
+/**
+ * Carved Samarkand sandstone & turquoise star-inlay courtyard paving texture.
+ */
+export function createSamarkandCourtyardTexture(anisotropy = 4): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#b9966f';
+  ctx.fillRect(0, 0, size, size);
+
+  const step = 64;
+  for (let y = 0; y < size; y += step) {
+    for (let x = 0; x < size; x += step) {
+      const shade = 166 + ((x * 11 + y * 23) % 24);
+      ctx.fillStyle = `rgb(${shade}, ${Math.floor(shade * 0.81)}, ${Math.floor(shade * 0.6)})`;
+      ctx.fillRect(x + 2, y + 2, step - 4, step - 4);
+      ctx.strokeStyle = 'rgba(72, 48, 28, 0.28)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 2, y + 2, step - 4, step - 4);
+
+      if ((x / step + y / step) % 2 === 0) {
+        ctx.fillStyle = 'rgba(8, 145, 178, 0.42)';
+        ctx.beginPath();
+        ctx.moveTo(x + step / 2, y + 18);
+        ctx.lineTo(x + step - 18, y + step / 2);
+        ctx.lineTo(x + step / 2, y + step - 18);
+        ctx.lineTo(x + 18, y + step / 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+
+  const tex = finalizeColorTexture(canvas, anisotropy);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(9, 9);
+  return tex;
+}
+
+/**
+ * Two-tier Registon Samarkand Madrasa courtyard arcade facade (pointed hujra arches + turquoise koshin spandrels).
+ */
+export function createRegistonArcadeTexture(anisotropy = 4): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#bc9063';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle brick horizontal courses
+  ctx.fillStyle = 'rgba(110, 74, 42, 0.16)';
+  for (let y = 0; y < h; y += 16) ctx.fillRect(0, y, w, 2);
+
+  // Decorative turquoise mosaic frieze along top & middle
+  for (const fy of [16, 232]) {
+    ctx.fillStyle = '#0c4a6e';
+    ctx.fillRect(0, fy, w, 28);
+    ctx.fillStyle = '#0891b2';
+    ctx.fillRect(0, fy + 4, w, 20);
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.6;
+    for (let x = 16; x < w; x += 32) {
+      ctx.strokeRect(x - 6, fy + 8, 12, 12);
+    }
+  }
+
+  // Two tiers of pointed Samarkand iwan niches
+  const bays = 6;
+  const bw = w / bays;
+  for (let b = 0; b < bays; b++) {
+    const bx = b * bw;
+    for (const [tierY, tierH] of [
+      [62, 152],
+      [278, 214],
+    ]) {
+      const margin = 18;
+      const ax = bx + margin;
+      const aw = bw - margin * 2;
+      // Turquoise tiled spandrel frame
+      ctx.fillStyle = '#0e7490';
+      ctx.fillRect(ax - 6, tierY - 6, aw + 12, tierH + 6);
+      ctx.strokeStyle = '#f5cb5c';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(ax - 6, tierY - 6, aw + 12, tierH + 6);
+
+      // Deep shaded pointed archway alcove
+      ctx.beginPath();
+      ctx.moveTo(ax, tierY + tierH);
+      ctx.lineTo(ax, tierY + 52);
+      ctx.quadraticCurveTo(ax + aw * 0.5, tierY - 8, ax + aw, tierY + 52);
+      ctx.lineTo(ax + aw, tierY + tierH);
+      ctx.closePath();
+      const alcoveGrad = ctx.createLinearGradient(0, tierY, 0, tierY + tierH);
+      alcoveGrad.addColorStop(0, '#1e1612');
+      alcoveGrad.addColorStop(1, '#3b281d');
+      ctx.fillStyle = alcoveGrad;
+      ctx.fill();
+
+      // Carved wooden hujra door inside arch
+      ctx.fillStyle = '#4f2c15';
+      ctx.fillRect(ax + aw * 0.3, tierY + tierH * 0.48, aw * 0.4, tierH * 0.52);
+      ctx.strokeStyle = '#c48a28';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(ax + aw * 0.3, tierY + tierH * 0.48, aw * 0.4, tierH * 0.52);
+    }
+  }
+
+  const tex = finalizeColorTexture(canvas, anisotropy);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.repeat.set(2, 1);
+  return tex;
+}
+
+/**
+ * Spectator trousers & shoes fabric texture (slacks/denim + dark leather footwear band).
+ */
+export function createSpectatorTrouserTexture(anisotropy = 4): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(0, 0, 128, 128);
+  // Subtle woven trouser crease shading
+  ctx.fillStyle = 'rgba(15,23,42,0.08)';
+  for (let x = 0; x < 128; x += 32) ctx.fillRect(x, 0, 3, 128);
+  // Dark shoe cuff near foot bottom (v ~ 0.85..1.0)
+  ctx.fillStyle = '#141416';
+  ctx.fillRect(0, 106, 128, 22);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 104, 128, 3);
+  return finalizeColorTexture(c, anisotropy);
 }
 
 /**

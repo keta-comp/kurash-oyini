@@ -80,7 +80,7 @@ export const TournamentScreen: React.FC<TournamentScreenProps> = ({
     );
 
   return (
-    <div className="relative z-10 w-full h-full flex flex-col justify-between bg-[#070b14]/86">
+    <div className="relative z-10 w-full h-full flex flex-col justify-between bg-[radial-gradient(ellipse_at_top,rgba(120,76,18,0.24),rgba(6,10,20,0.84))]">
       <TopBar
         title="TURNIR"
         coins={coins}

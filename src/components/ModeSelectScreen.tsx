@@ -64,7 +64,7 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
   ];
 
   return (
-    <div className="relative z-10 w-full h-full flex flex-col bg-[#070b14]/75">
+    <div className="relative z-10 w-full h-full flex flex-col bg-[radial-gradient(ellipse_at_top,rgba(30,58,138,0.34),rgba(6,10,20,0.78))]">
       <TopBar
         title="O‘YIN REJIMI"
         coins={coins}

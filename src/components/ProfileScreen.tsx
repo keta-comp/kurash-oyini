@@ -51,7 +51,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const featuredEquipped = save.equippedOutfitId === featuredOutfit.id;
 
   return (
-    <div className="relative z-10 w-full h-full flex flex-col bg-[#070b14]/86">
+    <div className="relative z-10 w-full h-full flex flex-col bg-[radial-gradient(ellipse_at_top,rgba(30,58,138,0.30),rgba(6,10,20,0.84))]">
       <TopBar
         title="PROFIL"
         coins={save.coins}

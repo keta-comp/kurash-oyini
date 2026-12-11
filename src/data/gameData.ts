@@ -1,4 +1,10 @@
 import { AchievementConfig, ArenaConfig, FighterConfig, OutfitConfig } from '../types/game';
+import botirPortrait from '../assets/images/botir_kurash_portrait_1796979936709.jpg';
+import polatPortrait from '../assets/images/polat_kurash_portrait_1796979936939.jpg';
+import gayratPortrait from '../assets/images/gayrat_kurash_portrait_1796979939352.jpg';
+import bekzodPortrait from '../assets/images/bekzod_kurash_portrait_1796979937951.jpg';
+import alpomishPortrait from '../assets/images/alpomish_kurash_portrait_1796979938135.jpg';
+import davronPortrait from '../assets/images/davron_kurash_portrait_1796979938243.jpg';
 
 export const FIGHTERS: FighterConfig[] = [
   {
@@ -6,6 +12,7 @@ export const FIGHTERS: FighterConfig[] = [
     name: 'BOTIR',
     title: 'Samarqand Sheri',
     origin: 'Samarqand',
+    portraitUrl: botirPortrait,
     stats: { kush: 85, tezlik: 72, chidamliq: 80, texnika: 78 },
     chapanColor: '#1d4ed8', // 1. Qirollik ko‘k
     trimColor: '#eab349',
@@ -21,6 +28,7 @@ export const FIGHTERS: FighterConfig[] = [
     name: 'PO‘LAT',
     title: 'Boysun Polvoni',
     origin: 'Boysun',
+    portraitUrl: polatPortrait,
     stats: { kush: 92, tezlik: 65, chidamliq: 88, texnika: 70 },
     chapanColor: '#15803d', // 2. Zumrad yashil
     trimColor: '#fde047',
@@ -36,6 +44,7 @@ export const FIGHTERS: FighterConfig[] = [
     name: 'G‘AYRAT',
     title: 'Farg‘ona Lochini',
     origin: 'Farg‘ona',
+    portraitUrl: gayratPortrait,
     stats: { kush: 74, tezlik: 90, chidamliq: 72, texnika: 88 },
     chapanColor: '#dc2626', // 3. Alvon qizil
     trimColor: '#fef08a',
@@ -51,6 +60,7 @@ export const FIGHTERS: FighterConfig[] = [
     name: 'BEKZOD',
     title: 'Ustoz Texnik',
     origin: 'Buxoro',
+    portraitUrl: bekzodPortrait,
     stats: { kush: 78, tezlik: 82, chidamliq: 76, texnika: 91 },
     chapanColor: '#6d28d9', // 4. Shohona binafsha
     trimColor: '#f3c458',
@@ -66,6 +76,7 @@ export const FIGHTERS: FighterConfig[] = [
     name: 'ALPOMISH',
     title: 'Ulug‘ Polvon',
     origin: 'Surxondaryo',
+    portraitUrl: alpomishPortrait,
     stats: { kush: 96, tezlik: 62, chidamliq: 95, texnika: 75 },
     chapanColor: '#22252e', // 5. Qora baxmal
     trimColor: '#f59e0b',
@@ -81,6 +92,7 @@ export const FIGHTERS: FighterConfig[] = [
     name: 'DAVRON',
     title: 'Xorazm Qoploni',
     origin: 'Xorazm',
+    portraitUrl: davronPortrait,
     stats: { kush: 72, tezlik: 89, chidamliq: 74, texnika: 85 },
     chapanColor: '#0891b2', // 6. Moviy feruza
     trimColor: '#fbbf24',

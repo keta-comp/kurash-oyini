@@ -90,7 +90,7 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
   };
 
   return (
-    <div className="relative z-10 w-full h-full flex flex-col bg-[#070b14]/82">
+    <div className="relative z-10 w-full h-full flex flex-col bg-[radial-gradient(ellipse_at_top,rgba(30,58,138,0.32),rgba(6,10,20,0.82))]">
       <TopBar
         title="ONLAYN BELLASHUV"
         coins={coins}

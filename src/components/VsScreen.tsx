@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { getArenaById, getFighterById } from '../data/gameData';
 import { ArenaId } from '../types/game';
-import { KuresCrestSvg } from './FighterPortrait';
+import { FighterPortrait, KuresCrestSvg } from './FighterPortrait';
 
 interface VsScreenProps {
   p1Id: string;
@@ -49,13 +49,18 @@ export const VsScreen: React.FC<VsScreenProps> = ({ p1Id, p2Id, arenaId, onStart
 
       {/* Bottom Fighter Nameplates */}
       <div className="relative z-10 w-full max-w-4xl flex items-center justify-between gap-2.5 sm:gap-4 pb-2 sm:pb-4 short:pb-1">
-        <div className="relative flex-1 min-w-0 dark-panel rounded-xl py-2.5 sm:py-3 short:py-2 px-3 sm:px-5 border-blue-400/50 overflow-hidden">
+        <div className="relative flex-1 min-w-0 dark-panel rounded-xl py-2 sm:py-2.5 short:py-1.5 px-2.5 sm:px-4 border-blue-400/50 overflow-hidden flex items-center gap-2.5 sm:gap-3">
           <div className="absolute inset-x-3 sm:inset-x-4 top-0 h-[2px] bg-gradient-to-r from-blue-400/80 via-blue-300/60 to-transparent" />
-          <div className="text-[10px] sm:text-[11px] text-blue-300 font-semibold uppercase tracking-wider truncate">
-            {f1.title}
+          <div className="w-11 h-11 sm:w-14 sm:h-14 short:w-9 short:h-9 rounded-lg overflow-hidden border border-blue-400/60 shrink-0">
+            <FighterPortrait fighter={f1} />
           </div>
-          <div className="font-display text-base sm:text-2xl md:text-3xl short:text-lg font-bold text-white truncate">
-            {f1.name}
+          <div className="min-w-0">
+            <div className="text-[10px] sm:text-[11px] text-blue-300 font-semibold uppercase tracking-wider truncate">
+              {f1.title}
+            </div>
+            <div className="font-display text-base sm:text-2xl md:text-3xl short:text-lg font-bold text-white truncate">
+              {f1.name}
+            </div>
           </div>
         </div>
 
@@ -63,13 +68,18 @@ export const VsScreen: React.FC<VsScreenProps> = ({ p1Id, p2Id, arenaId, onStart
           Boshlash uchun bosing
         </div>
 
-        <div className="relative flex-1 min-w-0 dark-panel rounded-xl py-2.5 sm:py-3 short:py-2 px-3 sm:px-5 text-right border-emerald-400/50 overflow-hidden">
+        <div className="relative flex-1 min-w-0 dark-panel rounded-xl py-2 sm:py-2.5 short:py-1.5 px-2.5 sm:px-4 text-right border-emerald-400/50 overflow-hidden flex items-center justify-end gap-2.5 sm:gap-3">
           <div className="absolute inset-x-3 sm:inset-x-4 top-0 h-[2px] bg-gradient-to-l from-emerald-400/80 via-emerald-300/60 to-transparent" />
-          <div className="text-[10px] sm:text-[11px] text-emerald-300 font-semibold uppercase tracking-wider truncate">
-            {f2.title}
+          <div className="min-w-0">
+            <div className="text-[10px] sm:text-[11px] text-emerald-300 font-semibold uppercase tracking-wider truncate">
+              {f2.title}
+            </div>
+            <div className="font-display text-base sm:text-2xl md:text-3xl short:text-lg font-bold text-white truncate">
+              {f2.name}
+            </div>
           </div>
-          <div className="font-display text-base sm:text-2xl md:text-3xl short:text-lg font-bold text-white truncate">
-            {f2.name}
+          <div className="w-11 h-11 sm:w-14 sm:h-14 short:w-9 short:h-9 rounded-lg overflow-hidden border border-emerald-400/60 shrink-0">
+            <FighterPortrait fighter={f2} />
           </div>
         </div>
       </div>

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ArenaId } from '../types/game';
 import {
   createArenaCrestBannerTexture,
@@ -6,7 +7,15 @@ import {
   createBrickArchTexture,
   createContactShadowTexture,
   createFlagTexture,
+  createRegistonArcadeTexture,
+  createSamarkandCourtyardTexture,
   createSkyDomeTexture,
+  createSpectatorTrouserTexture,
+  createStadiumFacadeTexture,
+  createStadiumFloorTexture,
+  createStadiumRoofTexture,
+  createSteppeGroundTexture,
+  createSuzaniBannerTexture,
   createWrestlingMatSurfaceMaps,
   createWrestlingMatTexture,
   createYurtDoorTexture,
@@ -106,18 +115,27 @@ export function buildArenaEnvironment(
   // Animated handles
   const flags: THREE.Mesh[] = [];
   const torchLights: THREE.PointLight[] = [];
+  const torchFlames: THREE.Mesh[] = [];
   const crowdGroups: Array<{
     armL: THREE.InstancedMesh;
     armR: THREE.InstancedMesh;
+    handL: THREE.InstancedMesh;
+    handR: THREE.InstancedMesh;
     head: THREE.InstancedMesh;
+    beard: THREE.InstancedMesh | null;
     hairMeshes: THREE.InstancedMesh[];
     phase: number;
   }> = [];
   const activeCrowdUpdates: Array<(time: number) => void> = [];
   const dummy = new THREE.Object3D();
 
-  const addSkyDome = (topHex: string, midHex: string, horizonHex: string) => {
-    const skyTex = createSkyDomeTexture(topHex, midHex, horizonHex, anisotropy);
+  const addSkyDome = (
+    topHex: string,
+    midHex: string,
+    horizonHex: string,
+    options?: { stars?: boolean; warmSun?: boolean },
+  ) => {
+    const skyTex = createSkyDomeTexture(topHex, midHex, horizonHex, anisotropy, options);
     texs.push(skyTex);
     const skyGeo = track(new THREE.SphereGeometry(72, 32, 18));
     const skyMat = trackMat(
@@ -331,59 +349,105 @@ export function buildArenaEnvironment(
   };
 
   const createSpectatorFaceTexture = (): THREE.CanvasTexture => {
+    const s = 256;
     const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
+    c.width = s;
+    c.height = s;
     const ctx = c.getContext('2d')!;
-    // Neutral bright base so per-instance skin colors tint accurately
-    ctx.fillStyle = '#f5f2ef';
-    ctx.fillRect(0, 0, 128, 128);
-    // Subtle cheek/jaw/forehead depth gradients around face center (u=0.5 -> x=64)
-    const jawShade = ctx.createLinearGradient(0, 88, 0, 128);
+    // Neutral bright skin-tintable canvas base
+    ctx.fillStyle = '#f6f1ec';
+    ctx.fillRect(0, 0, s, s);
+
+    // Subtle temple, cheekbone & jaw ambient shading
+    const jawShade = ctx.createLinearGradient(0, 170, 0, s);
     jawShade.addColorStop(0, 'rgba(0,0,0,0)');
-    jawShade.addColorStop(1, 'rgba(65,38,24,0.22)');
+    jawShade.addColorStop(1, 'rgba(65,36,22,0.28)');
     ctx.fillStyle = jawShade;
-    ctx.fillRect(0, 88, 128, 40);
-    // Side temple & cheek contour
-    const sideGrad = ctx.createLinearGradient(0, 0, 128, 0);
-    sideGrad.addColorStop(0, 'rgba(60,35,24,0.16)');
-    sideGrad.addColorStop(0.28, 'rgba(0,0,0,0)');
-    sideGrad.addColorStop(0.72, 'rgba(0,0,0,0)');
-    sideGrad.addColorStop(1, 'rgba(60,35,24,0.16)');
+    ctx.fillRect(0, 170, s, s - 170);
+
+    const sideGrad = ctx.createLinearGradient(0, 0, s, 0);
+    sideGrad.addColorStop(0, 'rgba(65,36,22,0.22)');
+    sideGrad.addColorStop(0.26, 'rgba(0,0,0,0)');
+    sideGrad.addColorStop(0.74, 'rgba(0,0,0,0)');
+    sideGrad.addColorStop(1, 'rgba(65,36,22,0.22)');
     ctx.fillStyle = sideGrad;
-    ctx.fillRect(0, 0, 128, 128);
-    // Eyebrows
-    ctx.strokeStyle = 'rgba(28,20,16,0.82)';
-    ctx.lineWidth = 3;
+    ctx.fillRect(0, 0, s, s);
+
+    // Natural warm cheek blush
+    for (const cx of [92, 164]) {
+      const blush = ctx.createRadialGradient(cx, 146, 2, cx, 146, 24);
+      blush.addColorStop(0, 'rgba(185, 92, 74, 0.16)');
+      blush.addColorStop(1, 'rgba(185, 92, 74, 0)');
+      ctx.fillStyle = blush;
+      ctx.fillRect(cx - 24, 122, 48, 48);
+    }
+
+    // Natural eyebrows
+    ctx.strokeStyle = 'rgba(26,18,14,0.88)';
+    ctx.lineWidth = 5.5;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(46, 52);
-    ctx.quadraticCurveTo(53, 49, 59, 52);
-    ctx.moveTo(69, 52);
-    ctx.quadraticCurveTo(75, 49, 82, 52);
+    ctx.moveTo(88, 102);
+    ctx.quadraticCurveTo(104, 96, 118, 103);
+    ctx.moveTo(168, 102);
+    ctx.quadraticCurveTo(152, 96, 138, 103);
     ctx.stroke();
-    // Eyes (soft sclera + dark iris)
-    ctx.fillStyle = '#f8fafc';
+
+    // Eyes with upper eyelid shadow, sclera, dark iris & subtle catchlight
+    for (const ex of [104, 152]) {
+      ctx.fillStyle = 'rgba(72, 42, 26, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(ex, 114, 11, 6.5, 0, Math.PI, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.ellipse(ex, 118, 8.5, 4.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#231712';
+      ctx.beginPath();
+      ctx.arc(ex, 118, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(ex + 1.4, 116.8, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Upper lash line
+      ctx.strokeStyle = 'rgba(20,14,12,0.85)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(ex, 117.6, 8.8, 4.4, 0, Math.PI + 0.2, Math.PI * 2 - 0.2);
+      ctx.stroke();
+    }
+
+    // Nose bridge highlight & nostrils shadow
+    ctx.fillStyle = 'rgba(255,250,245,0.24)';
+    ctx.fillRect(125, 116, 6, 26);
+    ctx.fillStyle = 'rgba(85,48,30,0.26)';
     ctx.beginPath();
-    ctx.ellipse(53, 60, 4.2, 2.5, 0, 0, Math.PI * 2);
-    ctx.ellipse(75, 60, 4.2, 2.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(128, 146, 7.5, 4.2, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#1f1612';
+    ctx.fillStyle = 'rgba(55,28,16,0.45)';
     ctx.beginPath();
-    ctx.arc(53, 60, 2.1, 0, Math.PI * 2);
-    ctx.arc(75, 60, 2.1, 0, Math.PI * 2);
+    ctx.arc(123, 147, 1.9, 0, Math.PI * 2);
+    ctx.arc(133, 147, 1.9, 0, Math.PI * 2);
     ctx.fill();
-    // Nose bridge highlight & tip shadow
-    ctx.fillStyle = 'rgba(90,52,36,0.18)';
+
+    // Natural upper & lower lips
+    ctx.fillStyle = 'rgba(136, 68, 58, 0.56)';
     ctx.beginPath();
-    ctx.ellipse(64, 73, 3.2, 2.2, 0, 0, Math.PI * 2);
+    ctx.moveTo(114, 171);
+    ctx.quadraticCurveTo(128, 166, 142, 171);
+    ctx.quadraticCurveTo(128, 179, 114, 171);
     ctx.fill();
-    // Natural mouth / subtle expression
-    ctx.strokeStyle = 'rgba(115,58,48,0.68)';
-    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = 'rgba(84, 38, 30, 0.72)';
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.moveTo(57, 86);
-    ctx.quadraticCurveTo(64, 89.5, 71, 86);
+    ctx.moveTo(114, 171);
+    ctx.quadraticCurveTo(128, 173, 142, 171);
     ctx.stroke();
 
     const tex = new THREE.CanvasTexture(c);
@@ -395,35 +459,39 @@ export function buildArenaEnvironment(
   };
 
   const createModernClothingTexture = (): THREE.CanvasTexture => {
+    const s = 256;
     const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
+    c.width = s;
+    c.height = s;
     const ctx = c.getContext('2d')!;
     ctx.fillStyle = '#eef2f6';
-    ctx.fillRect(0, 0, 128, 128);
-    // Subtle woven fabric horizontal/vertical shading
-    ctx.fillStyle = 'rgba(15,23,42,0.06)';
-    for (let y = 0; y < 128; y += 6) ctx.fillRect(0, y, 128, 2);
-    // Collar & V-neck inner shirt (u=0.5 -> x=64)
+    ctx.fillRect(0, 0, s, s);
+    // Natural woven cloth texture & subtle fold shading
+    for (let y = 0; y < s; y += 8) {
+      ctx.fillStyle = y % 16 === 0 ? 'rgba(15,23,42,0.05)' : 'rgba(255,255,255,0.04)';
+      ctx.fillRect(0, y, s, 4);
+    }
+    // Inner crew/collar shirt opening (u=0.5 -> x=128)
     ctx.fillStyle = '#f8fafc';
     ctx.beginPath();
-    ctx.moveTo(52, 18);
-    ctx.lineTo(64, 48);
-    ctx.lineTo(76, 18);
+    ctx.moveTo(104, 34);
+    ctx.lineTo(128, 94);
+    ctx.lineTo(152, 34);
     ctx.closePath();
     ctx.fill();
-    // Jacket lapels
-    ctx.strokeStyle = 'rgba(15,23,42,0.28)';
-    ctx.lineWidth = 2.5;
+    // Jacket lapels & collar shadow
+    ctx.strokeStyle = 'rgba(15,23,42,0.34)';
+    ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.moveTo(50, 18);
-    ctx.lineTo(64, 52);
-    ctx.lineTo(78, 18);
+    ctx.moveTo(100, 34);
+    ctx.lineTo(128, 102);
+    ctx.lineTo(156, 34);
     ctx.stroke();
-    // Front seam & pocket accent
-    ctx.fillStyle = 'rgba(15,23,42,0.18)';
-    ctx.fillRect(63, 52, 2, 70);
-    ctx.fillRect(42, 62, 12, 3);
+    // Center zipper/button placket & breast pocket trim
+    ctx.fillStyle = 'rgba(15,23,42,0.22)';
+    ctx.fillRect(126, 102, 4, 144);
+    ctx.fillRect(84, 122, 24, 5);
+    ctx.fillRect(148, 122, 24, 5);
 
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -434,41 +502,40 @@ export function buildArenaEnvironment(
   };
 
   const createTraditionalClothingTexture = (): THREE.CanvasTexture => {
+    const s = 256;
     const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
+    c.width = s;
+    c.height = s;
     const ctx = c.getContext('2d')!;
     ctx.fillStyle = '#f2ede4';
-    ctx.fillRect(0, 0, 128, 128);
-    // Subtle bekasam vertical silk sheen stripes
-    for (let x = 0; x < 128; x += 8) {
-      ctx.fillStyle = (x / 8) % 2 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(20,16,12,0.08)';
-      ctx.fillRect(x, 0, 4, 128);
+    ctx.fillRect(0, 0, s, s);
+    for (let x = 0; x < s; x += 14) {
+      ctx.fillStyle = (x / 14) % 2 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(20,16,12,0.09)';
+      ctx.fillRect(x, 0, 7, s);
     }
-    // Traditional white inner ko'ylak collar at V opening
+    // Traditional white ko'ylak collar
     ctx.fillStyle = '#faf8f5';
     ctx.beginPath();
-    ctx.moveTo(53, 16);
-    ctx.lineTo(64, 50);
-    ctx.lineTo(75, 16);
+    ctx.moveTo(106, 32);
+    ctx.lineTo(128, 98);
+    ctx.lineTo(150, 32);
     ctx.closePath();
     ctx.fill();
-    // Ornate golden Uzbek jiyak trim along chopon lapels & waist sash
+    // Gold Uzbek jiyak lapel trim & sash belbog'
     ctx.strokeStyle = '#d9a441';
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 7;
     ctx.beginPath();
-    ctx.moveTo(51, 16);
-    ctx.lineTo(64, 54);
-    ctx.lineTo(77, 16);
+    ctx.moveTo(102, 32);
+    ctx.lineTo(128, 106);
+    ctx.lineTo(154, 32);
     ctx.stroke();
     ctx.fillStyle = '#c8922f';
-    ctx.fillRect(62, 54, 4, 70);
-    // Waist belt/belbog' band
-    ctx.fillStyle = 'rgba(130,32,32,0.55)';
-    ctx.fillRect(0, 92, 128, 12);
+    ctx.fillRect(124, 106, 8, 142);
+    ctx.fillStyle = 'rgba(130,32,32,0.58)';
+    ctx.fillRect(0, 184, s, 24);
     ctx.fillStyle = '#e5b858';
-    ctx.fillRect(0, 92, 128, 2);
-    ctx.fillRect(0, 102, 128, 2);
+    ctx.fillRect(0, 184, s, 4);
+    ctx.fillRect(0, 204, s, 4);
 
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -485,10 +552,8 @@ export function buildArenaEnvironment(
     const ctx = c.getContext('2d')!;
     ctx.fillStyle = '#141b29';
     ctx.fillRect(0, 0, 128, 128);
-    // White jiyak rim band
     ctx.fillStyle = '#e2e8f0';
     ctx.fillRect(0, 104, 128, 8);
-    // Four classic bodom almond motifs around crown
     ctx.fillStyle = '#f8fafc';
     for (let k = 0; k < 4; k++) {
       const cx = 16 + k * 32;
@@ -509,10 +574,10 @@ export function buildArenaEnvironment(
   };
 
   /**
-   * Builds diverse, anatomically proportioned 3D human spectators with clear faces,
-   * varied hairstyles/headwear (short hair, swept hair, Uzbek do'ppi, ro'mol headscarf, cap),
-   * modern & traditional Uzbek clothing, natural body variation, seated leg posture,
-   * and staggered clapping / cheering / conversing / watching animations.
+   * Builds realistic, anatomically proportioned 3D human spectators:
+   * sculpted heads with ears & nose bridge, 256px expressive faces, optional beards,
+   * varied hair/do'ppi/ro'mol headwear, two-part bent sleeves + separate skin-tone hands,
+   * separated trouser legs & leather shoes, and lively staggered cheering/clapping/talking.
    */
   const addArticulatedCrowd = (
     positions: Array<{ x: number; y: number; z: number; rotY: number; scale: number; seated?: boolean }>,
@@ -520,61 +585,95 @@ export function buildArenaEnvironment(
     const count = positions.length;
     if (count === 0) return;
 
-    // Sculpted upper torso + shoulders + neck (UV seam rotated to back so u=0.5 faces front)
+    const mergeNonIndexed = (parts: THREE.BufferGeometry[]): THREE.BufferGeometry => {
+      const converted = parts.map((p) => {
+        const g = p.index ? p.toNonIndexed() : p;
+        if (!g.getAttribute('uv')) {
+          const vCount = g.getAttribute('position').count;
+          g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(vCount * 2), 2));
+        }
+        return g;
+      });
+      const merged = mergeGeometries(converted, false);
+      parts.forEach((p) => p.dispose());
+      converted.forEach((g) => g.dispose());
+      return track(merged ?? new THREE.BufferGeometry());
+    };
+
+    // Sculpted upper torso + shoulders + collar + neck (18 radial segments)
     const torsoPts = [
       new THREE.Vector2(0.0, 0.0),
-      new THREE.Vector2(0.145, 0.02),
-      new THREE.Vector2(0.158, 0.14),
-      new THREE.Vector2(0.186, 0.30),
-      new THREE.Vector2(0.198, 0.39),
-      new THREE.Vector2(0.125, 0.44),
-      new THREE.Vector2(0.062, 0.47),
-      new THREE.Vector2(0.056, 0.54),
+      new THREE.Vector2(0.146, 0.02),
+      new THREE.Vector2(0.16, 0.14),
+      new THREE.Vector2(0.192, 0.30),
+      new THREE.Vector2(0.206, 0.39),
+      new THREE.Vector2(0.132, 0.44),
+      new THREE.Vector2(0.064, 0.47),
+      new THREE.Vector2(0.058, 0.54),
       new THREE.Vector2(0.0, 0.545),
     ];
-    const torsoGeo = track(new THREE.LatheGeometry(torsoPts, 14));
+    const torsoGeo = track(new THREE.LatheGeometry(torsoPts, 18));
     torsoGeo.rotateY(Math.PI);
 
-    // Sculpted human head (chin/jaw -> cheeks -> forehead -> crown; seam at back)
+    // Sculpted human head + ears + nose bridge
     const headPts = [
       new THREE.Vector2(0.0, 0.0),
       new THREE.Vector2(0.052, 0.015),
-      new THREE.Vector2(0.076, 0.055),
-      new THREE.Vector2(0.086, 0.115),
-      new THREE.Vector2(0.082, 0.175),
-      new THREE.Vector2(0.052, 0.215),
+      new THREE.Vector2(0.077, 0.055),
+      new THREE.Vector2(0.088, 0.115),
+      new THREE.Vector2(0.084, 0.175),
+      new THREE.Vector2(0.054, 0.215),
       new THREE.Vector2(0.0, 0.228),
     ];
-    const headGeo = track(new THREE.LatheGeometry(headPts, 14));
-    headGeo.rotateY(Math.PI);
+    const headBase = new THREE.LatheGeometry(headPts, 18);
+    headBase.rotateY(Math.PI);
+    const earL = new THREE.SphereGeometry(0.022, 8, 6);
+    earL.scale(0.55, 1.15, 0.72);
+    earL.translate(0.088, 0.116, -0.008);
+    const earR = new THREE.SphereGeometry(0.022, 8, 6);
+    earR.scale(0.55, 1.15, 0.72);
+    earR.translate(-0.088, 0.116, -0.008);
+    const nose = new THREE.BoxGeometry(0.022, 0.042, 0.026);
+    nose.rotateX(-0.22);
+    nose.translate(0, 0.11, 0.084);
+    const headGeo = mergeNonIndexed([headBase, earL, earR, nose]);
+
+    // Trimmed chin & jaw beard wrap for male spectators
+    const beardPts = [
+      new THREE.Vector2(0.055, 0.012),
+      new THREE.Vector2(0.081, 0.055),
+      new THREE.Vector2(0.086, 0.095),
+      new THREE.Vector2(0.078, 0.112),
+    ];
+    const beardGeo = track(new THREE.LatheGeometry(beardPts, 14, -Math.PI * 0.45, Math.PI * 0.9));
 
     // Variant 0: Short athletic crop hair
     const hairShortPts = [
-      new THREE.Vector2(0.083, 0.105),
-      new THREE.Vector2(0.091, 0.142),
-      new THREE.Vector2(0.088, 0.186),
+      new THREE.Vector2(0.084, 0.105),
+      new THREE.Vector2(0.092, 0.142),
+      new THREE.Vector2(0.089, 0.186),
       new THREE.Vector2(0.056, 0.224),
       new THREE.Vector2(0.0, 0.235),
     ];
-    const hairShortGeo = track(new THREE.LatheGeometry(hairShortPts, 14));
+    const hairShortGeo = track(new THREE.LatheGeometry(hairShortPts, 18));
     hairShortGeo.rotateY(Math.PI);
 
     // Variant 1: Fuller layered / swept hair
     const hairFullPts = [
-      new THREE.Vector2(0.089, 0.045),
-      new THREE.Vector2(0.098, 0.11),
-      new THREE.Vector2(0.097, 0.175),
-      new THREE.Vector2(0.068, 0.228),
+      new THREE.Vector2(0.091, 0.045),
+      new THREE.Vector2(0.10, 0.11),
+      new THREE.Vector2(0.098, 0.175),
+      new THREE.Vector2(0.069, 0.228),
       new THREE.Vector2(0.0, 0.244),
     ];
-    const hairFullGeo = track(new THREE.LatheGeometry(hairFullPts, 14));
+    const hairFullGeo = track(new THREE.LatheGeometry(hairFullPts, 18));
     hairFullGeo.rotateY(Math.PI);
 
     // Variant 2: Traditional square-crowned Uzbek Do'ppi
     const doppiPts = [
-      new THREE.Vector2(0.086, 0.135),
-      new THREE.Vector2(0.093, 0.155),
-      new THREE.Vector2(0.089, 0.215),
+      new THREE.Vector2(0.087, 0.135),
+      new THREE.Vector2(0.094, 0.155),
+      new THREE.Vector2(0.090, 0.215),
       new THREE.Vector2(0.062, 0.236),
       new THREE.Vector2(0.0, 0.242),
     ];
@@ -583,34 +682,74 @@ export function buildArenaEnvironment(
 
     // Variant 3: Traditional Ro'mol headscarf / draped wrap
     const scarfPts = [
-      new THREE.Vector2(0.118, -0.02),
-      new THREE.Vector2(0.108, 0.06),
-      new THREE.Vector2(0.096, 0.14),
-      new THREE.Vector2(0.088, 0.205),
+      new THREE.Vector2(0.12, -0.02),
+      new THREE.Vector2(0.11, 0.06),
+      new THREE.Vector2(0.097, 0.14),
+      new THREE.Vector2(0.089, 0.205),
       new THREE.Vector2(0.046, 0.238),
       new THREE.Vector2(0.0, 0.245),
     ];
-    const scarfGeo = track(new THREE.LatheGeometry(scarfPts, 12));
+    const scarfGeo = track(new THREE.LatheGeometry(scarfPts, 16));
     scarfGeo.rotateY(Math.PI);
 
-    // Natural articulated arms + sculpted seated/standing legs
-    const armGeo = track(new THREE.CapsuleGeometry(0.044, 0.26, 4, 8));
-    const legsStandGeo = track(new THREE.CapsuleGeometry(0.13, 0.34, 4, 8));
-    const legsSeatedGeo = track(new THREE.BoxGeometry(0.28, 0.24, 0.34));
+    // Sculpted two-segment bent arm sleeve (upper arm + elbow + forearm bent toward +Z)
+    const shoulderCap = new THREE.SphereGeometry(0.048, 10, 8);
+    const upperArm = new THREE.CylinderGeometry(0.046, 0.041, 0.24, 10);
+    upperArm.translate(0, -0.12, 0);
+    const elbowJoint = new THREE.SphereGeometry(0.041, 8, 6);
+    elbowJoint.translate(0, -0.24, 0.01);
+    const forearm = new THREE.CylinderGeometry(0.039, 0.031, 0.22, 10);
+    forearm.rotateX(Math.PI * 0.44);
+    forearm.translate(0, -0.255, 0.12);
+    const armGeo = mergeNonIndexed([shoulderCap, upperArm, elbowJoint, forearm]);
+
+    // Separate skin-toned human hand placed at sleeve cuff
+    const handGeo = track(new THREE.SphereGeometry(0.033, 8, 6));
+    handGeo.scale(0.82, 0.72, 1.35);
+
+    // Sculpted seated trouser legs (left+right thighs, knees, shins — replaces old boxy brick!)
+    const thighL = new THREE.CylinderGeometry(0.066, 0.056, 0.34, 10);
+    thighL.rotateX(Math.PI * 0.48);
+    thighL.translate(0.092, 0.21, 0.16);
+    const thighR = new THREE.CylinderGeometry(0.066, 0.056, 0.34, 10);
+    thighR.rotateX(Math.PI * 0.48);
+    thighR.translate(-0.092, 0.21, 0.16);
+    const shinL = new THREE.CylinderGeometry(0.055, 0.043, 0.36, 10);
+    shinL.translate(0.092, 0.03, 0.31);
+    const shinR = new THREE.CylinderGeometry(0.055, 0.043, 0.36, 10);
+    shinR.translate(-0.092, 0.03, 0.31);
+    const legsSeatedGeo = mergeNonIndexed([thighL, thighR, shinL, shinR]);
+
+    // Separated standing trouser legs (left + right)
+    const legStandL = new THREE.CylinderGeometry(0.07, 0.048, 0.48, 10);
+    legStandL.translate(0.09, 0.24, 0);
+    const legStandR = new THREE.CylinderGeometry(0.07, 0.048, 0.48, 10);
+    legStandR.translate(-0.09, 0.24, 0);
+    const legsStandGeo = mergeNonIndexed([legStandL, legStandR]);
+
+    // Grounded dark leather / sneaker shoes pair
+    const shoeL = new THREE.BoxGeometry(0.086, 0.055, 0.165);
+    shoeL.translate(0.092, 0.028, 0.035);
+    const shoeR = new THREE.BoxGeometry(0.086, 0.055, 0.165);
+    shoeR.translate(-0.092, 0.028, 0.035);
+    const shoesPairGeo = mergeNonIndexed([shoeL, shoeR]);
 
     const faceTex = createSpectatorFaceTexture();
     const modernTex = createModernClothingTexture();
     const tradTex = createTraditionalClothingTexture();
     const doppiTex = createDoppiCapTexture();
+    const trouserTex = createSpectatorTrouserTexture(anisotropy);
 
-    const modernTorsoMat = trackMat(new THREE.MeshStandardMaterial({ map: modernTex, roughness: 0.8, metalness: 0.04 }));
-    const tradTorsoMat = trackMat(new THREE.MeshStandardMaterial({ map: tradTex, roughness: 0.82, metalness: 0.06 }));
-    const headMat = trackMat(new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.66, metalness: 0.02 }));
-    const hairMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.03 }));
-    const doppiMat = trackMat(new THREE.MeshStandardMaterial({ map: doppiTex, roughness: 0.78, metalness: 0.05 }));
+    const modernTorsoMat = trackMat(new THREE.MeshStandardMaterial({ map: modernTex, roughness: 0.78, metalness: 0.04 }));
+    const tradTorsoMat = trackMat(new THREE.MeshStandardMaterial({ map: tradTex, roughness: 0.8, metalness: 0.06 }));
+    const headMat = trackMat(new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.62, metalness: 0.02 }));
+    const hairMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0.04 }));
+    const doppiMat = trackMat(new THREE.MeshStandardMaterial({ map: doppiTex, roughness: 0.76, metalness: 0.05 }));
     const scarfMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.72, metalness: 0.04 }));
-    const armMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04 }));
-    const legsMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0.02 }));
+    const armMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0.04 }));
+    const handMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.64, metalness: 0.02 }));
+    const legsMat = trackMat(new THREE.MeshStandardMaterial({ map: trouserTex, roughness: 0.86, metalness: 0.02 }));
+    const shoesMat = trackMat(new THREE.MeshStandardMaterial({ color: '#14171f', roughness: 0.55, metalness: 0.12 }));
 
     const modernClothesPalette = [
       '#1e293b', '#1e3a5f', '#334155', '#475569', '#0f4c5c',
@@ -626,13 +765,11 @@ export function buildArenaEnvironment(
     const scarfPalette = ['#f1f5f9', '#cbd5e1', '#0f766e', '#7c2d12', '#1e3a8a', '#be123c', '#d97706'];
     const c = new THREE.Color();
 
-    // Deterministic hash per spectator so adjacent seats look distinct
     const hashOf = (idx: number, x: number, z: number) => {
       const n = Math.sin(idx * 12.9898 + x * 78.233 + z * 37.719) * 43758.5453;
       return Math.abs(n - Math.floor(n));
     };
 
-    // Split into 4 staggered phase buckets (0: clapping, 1: cheering, 2: talking, 3: watching)
     const bucketCount = 4;
     type CrowdItem = {
       p: (typeof positions)[number];
@@ -641,7 +778,8 @@ export function buildArenaEnvironment(
       h2: number;
       h3: number;
       isTrad: boolean;
-      headStyle: 0 | 1 | 2 | 3; // 0: short, 1: full, 2: doppi, 3: scarf
+      hasBeard: boolean;
+      headStyle: 0 | 1 | 2 | 3;
       role: 'clap' | 'cheer' | 'talk' | 'watch';
     };
     const buckets: CrowdItem[][] = [[], [], [], []];
@@ -650,16 +788,19 @@ export function buildArenaEnvironment(
       const h1 = hashOf(idx + 1, p.x, p.z);
       const h2 = hashOf(idx + 17, p.z, p.x);
       const h3 = hashOf(idx + 53, p.x + p.z, p.x - p.z);
-      const isTrad = h1 < 0.4;
+      const isTrad = h1 < 0.42;
       const headStyle: 0 | 1 | 2 | 3 =
-        h2 < 0.34 ? 0 : h2 < 0.62 ? 1 : h2 < 0.84 ? 2 : 3;
+        h2 < 0.34 ? 0 : h2 < 0.62 ? 1 : h2 < 0.85 ? 2 : 3;
+      const hasBeard = headStyle !== 3 && h3 < 0.42;
       const role: CrowdItem['role'] =
         h3 < 0.27 ? 'clap' : h3 < 0.43 ? 'cheer' : h3 < 0.67 ? 'talk' : 'watch';
       const bIdx = idx % bucketCount;
-      buckets[bIdx].push({ p, gIdx: idx, h1, h2, h3, isTrad, headStyle, role });
+      buckets[bIdx].push({ p, gIdx: idx, h1, h2, h3, isTrad, hasBeard, headStyle, role });
     });
 
     const scratchObj = new THREE.Object3D();
+    const handLocal = new THREE.Vector3(0, -0.25, 0.25);
+    const handWorld = new THREE.Vector3();
 
     buckets.forEach((bucket, bIdx) => {
       if (bucket.length === 0) return;
@@ -670,11 +811,15 @@ export function buildArenaEnvironment(
       const fullHairList = bucket.filter((it) => it.headStyle === 1);
       const doppiList = bucket.filter((it) => it.headStyle === 2);
       const scarfList = bucket.filter((it) => it.headStyle === 3);
+      const beardList = bucket.filter((it) => it.hasBeard);
 
       const bCount = bucket.length;
       const headMesh = new THREE.InstancedMesh(headGeo, headMat, bCount);
       const armLMesh = new THREE.InstancedMesh(armGeo, armMat, bCount);
       const armRMesh = new THREE.InstancedMesh(armGeo, armMat, bCount);
+      const handLMesh = new THREE.InstancedMesh(handGeo, handMat, bCount);
+      const handRMesh = new THREE.InstancedMesh(handGeo, handMat, bCount);
+      const shoesMesh = new THREE.InstancedMesh(shoesPairGeo, shoesMat, bCount);
 
       const seatedList = bucket.filter((it) => it.p.seated);
       const standList = bucket.filter((it) => !it.p.seated);
@@ -683,11 +828,9 @@ export function buildArenaEnvironment(
         seatedList.forEach((it, idx) => {
           const { p, gIdx } = it;
           const sc = p.scale;
-          const fSin = Math.sin(p.rotY);
-          const fCos = Math.cos(p.rotY);
-          dummy.position.set(p.x + fSin * 0.14 * sc, p.y + 0.13 * sc, p.z + fCos * 0.14 * sc);
-          dummy.rotation.set(0.06, p.rotY, 0);
-          dummy.scale.set(sc * (0.94 + it.h2 * 0.14), sc, sc);
+          dummy.position.set(p.x, p.y + 0.04 * sc, p.z);
+          dummy.rotation.set(0, p.rotY, 0);
+          dummy.scale.set(sc * (0.95 + it.h2 * 0.1), sc, sc);
           dummy.updateMatrix();
           legsSeatedMesh.setMatrixAt(idx, dummy.matrix);
           c.set(pantsPalette[gIdx % pantsPalette.length]);
@@ -701,9 +844,9 @@ export function buildArenaEnvironment(
         standList.forEach((it, idx) => {
           const { p, gIdx } = it;
           const sc = p.scale;
-          dummy.position.set(p.x, p.y + 0.28 * sc, p.z);
+          dummy.position.set(p.x, p.y, p.z);
           dummy.rotation.set(0, p.rotY, 0);
-          dummy.scale.set(1.12 * sc, 1.35 * sc, 0.86 * sc);
+          dummy.scale.set(sc, sc, sc);
           dummy.updateMatrix();
           legsStandMesh.setMatrixAt(idx, dummy.matrix);
           c.set(pantsPalette[gIdx % pantsPalette.length]);
@@ -713,15 +856,31 @@ export function buildArenaEnvironment(
         group.add(legsStandMesh);
       }
 
+      bucket.forEach((it, idx) => {
+        const { p } = it;
+        const sc = p.scale;
+        const fSin = Math.sin(p.rotY);
+        const fCos = Math.cos(p.rotY);
+        const shoeFwd = p.seated ? 0.31 * sc : 0;
+        const shoeY = p.seated ? p.y - 0.14 * sc : p.y;
+        dummy.position.set(p.x + fSin * shoeFwd, shoeY, p.z + fCos * shoeFwd);
+        dummy.rotation.set(0, p.rotY, 0);
+        dummy.scale.set(sc, sc, sc);
+        dummy.updateMatrix();
+        shoesMesh.setMatrixAt(idx, dummy.matrix);
+      });
+      shoesMesh.computeBoundingSphere();
+      group.add(shoesMesh);
+
       const buildTorsoMesh = (list: CrowdItem[], mat: THREE.MeshStandardMaterial, palette: string[]) => {
         if (list.length === 0) return;
         const mesh = new THREE.InstancedMesh(torsoGeo, mat, list.length);
         list.forEach((it, idx) => {
           const { p, gIdx } = it;
           const sc = p.scale;
-          const hipLift = p.seated ? 0.24 * sc : 0.44 * sc;
-          const leanFwd = it.role === 'watch' ? 0.12 : p.seated ? 0.04 + it.h3 * 0.06 : 0.02;
-          const shoulderScale = 0.88 + it.h2 * 0.26;
+          const hipLift = p.seated ? 0.24 * sc : 0.45 * sc;
+          const leanFwd = it.role === 'watch' ? 0.10 : p.seated ? 0.04 + it.h3 * 0.05 : 0.02;
+          const shoulderScale = 0.88 + it.h2 * 0.24;
           const chestDepth = 0.68 + it.h1 * 0.14;
           dummy.position.set(p.x, p.y + hipLift, p.z);
           dummy.rotation.set(leanFwd, p.rotY + (it.role === 'talk' ? ((gIdx % 2 === 0 ? 1 : -1) * 0.12) : 0), 0);
@@ -741,16 +900,18 @@ export function buildArenaEnvironment(
       const hairFullMesh = fullHairList.length > 0 ? new THREE.InstancedMesh(hairFullGeo, hairMat, fullHairList.length) : null;
       const doppiMesh = doppiList.length > 0 ? new THREE.InstancedMesh(doppiGeo, doppiMat, doppiList.length) : null;
       const scarfMesh = scarfList.length > 0 ? new THREE.InstancedMesh(scarfGeo, scarfMat, scarfList.length) : null;
+      const beardMesh = beardList.length > 0 ? new THREE.InstancedMesh(beardGeo, hairMat, beardList.length) : null;
 
-      // Track head/hair index per bucket item so talking/clapping animations stay lightweight
       const shortIdxMap = new Map<number, number>();
       const fullIdxMap = new Map<number, number>();
       const doppiIdxMap = new Map<number, number>();
       const scarfIdxMap = new Map<number, number>();
+      const beardIdxMap = new Map<number, number>();
       shortHairList.forEach((it, idx) => shortIdxMap.set(it.gIdx, idx));
       fullHairList.forEach((it, idx) => fullIdxMap.set(it.gIdx, idx));
       doppiList.forEach((it, idx) => doppiIdxMap.set(it.gIdx, idx));
       scarfList.forEach((it, idx) => scarfIdxMap.set(it.gIdx, idx));
+      beardList.forEach((it, idx) => beardIdxMap.set(it.gIdx, idx));
 
       const animatedItems: Array<{
         i: number;
@@ -766,6 +927,7 @@ export function buildArenaEnvironment(
         rightZ: number;
         subMesh: THREE.InstancedMesh | null;
         subIdx: number;
+        beardIdx: number;
         subRotX: number;
         subScaleX: number;
         subScaleZ: number;
@@ -776,8 +938,8 @@ export function buildArenaEnvironment(
         const it = bucket[i];
         const { p, gIdx } = it;
         const sc = p.scale;
-        const hipLift = p.seated ? 0.24 * sc : 0.44 * sc;
-        const shoulderScale = 0.88 + it.h2 * 0.26;
+        const hipLift = p.seated ? 0.24 * sc : 0.45 * sc;
+        const shoulderScale = 0.88 + it.h2 * 0.24;
         const fSin = Math.sin(p.rotY);
         const fCos = Math.cos(p.rotY);
         const rightX = fCos;
@@ -787,14 +949,23 @@ export function buildArenaEnvironment(
         const talkDir = it.role === 'talk' ? (gIdx % 2 === 0 ? 0.28 : -0.28) : 0;
         const headYaw = p.rotY + talkDir + (it.h1 - 0.5) * 0.16;
         const headPitch = it.role === 'watch' ? 0.08 : (it.h2 - 0.5) * 0.08;
+        const skinHex = skinPalette[Math.floor(it.h2 * skinPalette.length) % skinPalette.length];
+        const hairHex = hairPalette[Math.floor(it.h3 * hairPalette.length) % hairPalette.length];
 
         dummy.position.set(p.x, headY, p.z);
         dummy.rotation.set(headPitch, headYaw, 0);
         dummy.scale.set(0.92 * sc, sc, 1.04 * sc);
         dummy.updateMatrix();
         headMesh.setMatrixAt(i, dummy.matrix);
-        c.set(skinPalette[Math.floor(it.h2 * skinPalette.length) % skinPalette.length]);
+        c.set(skinHex);
         headMesh.setColorAt(i, c);
+
+        const beardIdx = it.hasBeard ? (beardIdxMap.get(gIdx) ?? -1) : -1;
+        if (beardMesh && beardIdx >= 0) {
+          beardMesh.setMatrixAt(beardIdx, dummy.matrix);
+          c.set(hairHex);
+          beardMesh.setColorAt(beardIdx, c);
+        }
 
         let subMesh: THREE.InstancedMesh | null = null;
         let subIdx = -1;
@@ -806,13 +977,13 @@ export function buildArenaEnvironment(
         if (it.headStyle === 0 && hairShortMesh) {
           subMesh = hairShortMesh;
           subIdx = shortIdxMap.get(gIdx)!;
-          c.set(hairPalette[Math.floor(it.h3 * hairPalette.length) % hairPalette.length]);
+          c.set(hairHex);
         } else if (it.headStyle === 1 && hairFullMesh) {
           subMesh = hairFullMesh;
           subIdx = fullIdxMap.get(gIdx)!;
           subScaleX = 0.99;
           subScaleZ = 1.09;
-          c.set(hairPalette[Math.floor(it.h1 * hairPalette.length) % hairPalette.length]);
+          c.set(hairHex);
         } else if (it.headStyle === 2 && doppiMesh) {
           subMesh = doppiMesh;
           subIdx = doppiIdxMap.get(gIdx)!;
@@ -845,33 +1016,40 @@ export function buildArenaEnvironment(
 
         const palette = it.isTrad ? tradClothesPalette : modernClothesPalette;
         const jacketColor = palette[Math.floor(it.h3 * palette.length) % palette.length];
-        const shoulderY = p.y + hipLift + 0.34 * sc;
+        const shoulderY = p.y + hipLift + 0.39 * sc;
 
         for (const side of [-1, 1] as const) {
           const armMesh = side === 1 ? armLMesh : armRMesh;
+          const handMesh = side === 1 ? handLMesh : handRMesh;
           const isCheer = it.role === 'cheer';
           const isClap = it.role === 'clap';
-          const lift = isCheer ? 0.16 : isClap ? 0.02 : -0.06;
-          const fwd = isCheer ? 0.12 : isClap ? 0.17 : 0.06;
-          const inward = isClap ? 0.14 : 0.21 * shoulderScale;
+          const shoulderOffset = 0.195 * shoulderScale;
           dummy.position.set(
-            p.x + rightX * side * inward * sc + fSin * fwd * sc,
-            shoulderY + lift * sc,
-            p.z + rightZ * side * inward * sc + fCos * fwd * sc,
+            p.x + rightX * side * shoulderOffset * sc,
+            shoulderY,
+            p.z + rightZ * side * shoulderOffset * sc,
           );
           dummy.rotation.set(
-            isCheer ? -1.06 : isClap ? -0.92 : -0.34,
-            p.rotY,
-            side * (isCheer ? 0.22 : isClap ? -0.38 : 0.14),
+            isCheer ? -1.42 : isClap ? -0.45 : 0.06,
+            p.rotY + side * (isClap ? -0.42 : isCheer ? 0.12 : -0.18),
+            side * (isCheer ? 0.18 : isClap ? -0.14 : 0.1),
           );
           dummy.scale.set(sc, sc, sc);
           dummy.updateMatrix();
           armMesh.setMatrixAt(i, dummy.matrix);
           c.set(jacketColor);
           armMesh.setColorAt(i, c);
+
+          handWorld.copy(handLocal).applyMatrix4(dummy.matrix);
+          scratchObj.position.copy(handWorld);
+          scratchObj.rotation.copy(dummy.rotation);
+          scratchObj.scale.set(sc, sc, sc);
+          scratchObj.updateMatrix();
+          handMesh.setMatrixAt(i, scratchObj.matrix);
+          c.set(skinHex);
+          handMesh.setColorAt(i, c);
         }
 
-        // Select a balanced active subset for full 3D matrix clapping, cheering & talking nods
         if ((it.role === 'clap' || it.role === 'cheer' || it.role === 'talk') && i % (isMobile ? 3 : 2) === 0) {
           animatedItems.push({
             i,
@@ -887,6 +1065,7 @@ export function buildArenaEnvironment(
             rightZ,
             subMesh,
             subIdx,
+            beardIdx,
             subRotX,
             subScaleX,
             subScaleZ,
@@ -903,15 +1082,24 @@ export function buildArenaEnvironment(
           hairMeshes.push(hm);
         }
       }
+      if (beardMesh) {
+        beardMesh.computeBoundingSphere();
+        group.add(beardMesh);
+      }
       headMesh.computeBoundingSphere();
       armLMesh.computeBoundingSphere();
       armRMesh.computeBoundingSphere();
-      group.add(headMesh, armLMesh, armRMesh);
+      handLMesh.computeBoundingSphere();
+      handRMesh.computeBoundingSphere();
+      group.add(headMesh, armLMesh, armRMesh, handLMesh, handRMesh);
 
       crowdGroups.push({
         armL: armLMesh,
         armR: armRMesh,
+        handL: handLMesh,
+        handR: handRMesh,
         head: headMesh,
+        beard: beardMesh,
         hairMeshes,
         phase: bIdx * 1.7,
       });
@@ -919,6 +1107,7 @@ export function buildArenaEnvironment(
       if (animatedItems.length > 0) {
         activeCrowdUpdates.push((time: number) => {
           let headDirty = false;
+          let beardDirty = false;
           let armsDirty = false;
           let hairDirty = false;
           for (let k = 0; k < animatedItems.length; k++) {
@@ -937,17 +1126,18 @@ export function buildArenaEnvironment(
               headMesh.setMatrixAt(a.i, scratchObj.matrix);
               headDirty = true;
 
+              if (beardMesh && a.beardIdx >= 0) {
+                beardMesh.setMatrixAt(a.beardIdx, scratchObj.matrix);
+                beardDirty = true;
+              }
+
               if (a.subMesh && a.subIdx >= 0) {
                 scratchObj.position.set(
                   p.x - a.fSin * 0.012 * sc,
                   a.headY + a.subYOffset * sc,
                   p.z - a.fCos * 0.012 * sc,
                 );
-                scratchObj.rotation.set(
-                  talkPitch + a.subRotX,
-                  talkYaw,
-                  0,
-                );
+                scratchObj.rotation.set(talkPitch + a.subRotX, talkYaw, 0);
                 scratchObj.scale.set(a.subScaleX * sc, sc, a.subScaleZ * sc);
                 scratchObj.updateMatrix();
                 a.subMesh.setMatrixAt(a.subIdx, scratchObj.matrix);
@@ -955,41 +1145,62 @@ export function buildArenaEnvironment(
               }
             } else if (a.it.role === 'clap') {
               const clapWave = Math.abs(Math.sin(ph * 5.2));
-              const inward = (0.09 + clapWave * 0.07) * sc;
+              const yawIn = -0.35 - clapWave * 0.22;
               for (const side of [-1, 1] as const) {
                 const armMesh = side === 1 ? armLMesh : armRMesh;
-                scratchObj.position.set(
-                  p.x + a.rightX * side * inward + a.fSin * 0.18 * sc,
-                  a.shoulderY + (0.02 + clapWave * 0.03) * sc,
-                  p.z + a.rightZ * side * inward + a.fCos * 0.18 * sc,
+                const handMesh = side === 1 ? handLMesh : handRMesh;
+                const shoulderOffset = 0.19 * a.shoulderScale;
+                dummy.position.set(
+                  p.x + a.rightX * side * shoulderOffset * sc,
+                  a.shoulderY + clapWave * 0.02 * sc,
+                  p.z + a.rightZ * side * shoulderOffset * sc,
                 );
-                scratchObj.rotation.set(-0.92, p.rotY, side * (-0.42 + clapWave * 0.18));
+                dummy.rotation.set(-0.46, p.rotY + side * yawIn, side * (-0.14 + clapWave * 0.08));
+                dummy.scale.set(sc, sc, sc);
+                dummy.updateMatrix();
+                armMesh.setMatrixAt(a.i, dummy.matrix);
+
+                handWorld.copy(handLocal).applyMatrix4(dummy.matrix);
+                scratchObj.position.copy(handWorld);
+                scratchObj.rotation.copy(dummy.rotation);
                 scratchObj.scale.set(sc, sc, sc);
                 scratchObj.updateMatrix();
-                armMesh.setMatrixAt(a.i, scratchObj.matrix);
+                handMesh.setMatrixAt(a.i, scratchObj.matrix);
               }
               armsDirty = true;
             } else if (a.it.role === 'cheer') {
-              const pump = Math.sin(ph * 4.4) * 0.07;
+              const pump = Math.sin(ph * 4.4) * 0.24;
               for (const side of [-1, 1] as const) {
                 const armMesh = side === 1 ? armLMesh : armRMesh;
-                scratchObj.position.set(
-                  p.x + a.rightX * side * 0.21 * a.shoulderScale * sc + a.fSin * 0.12 * sc,
-                  a.shoulderY + (0.16 + pump * side) * sc,
-                  p.z + a.rightZ * side * 0.21 * a.shoulderScale * sc + a.fCos * 0.12 * sc,
+                const handMesh = side === 1 ? handLMesh : handRMesh;
+                const shoulderOffset = 0.195 * a.shoulderScale;
+                dummy.position.set(
+                  p.x + a.rightX * side * shoulderOffset * sc,
+                  a.shoulderY + Math.max(0, pump * side) * 0.04 * sc,
+                  p.z + a.rightZ * side * shoulderOffset * sc,
                 );
-                scratchObj.rotation.set(-1.12 + pump, p.rotY, side * 0.24);
+                dummy.rotation.set(-1.42 + pump * side * 0.45, p.rotY + side * 0.12, side * 0.2);
+                dummy.scale.set(sc, sc, sc);
+                dummy.updateMatrix();
+                armMesh.setMatrixAt(a.i, dummy.matrix);
+
+                handWorld.copy(handLocal).applyMatrix4(dummy.matrix);
+                scratchObj.position.copy(handWorld);
+                scratchObj.rotation.copy(dummy.rotation);
                 scratchObj.scale.set(sc, sc, sc);
                 scratchObj.updateMatrix();
-                armMesh.setMatrixAt(a.i, scratchObj.matrix);
+                handMesh.setMatrixAt(a.i, scratchObj.matrix);
               }
               armsDirty = true;
             }
           }
           if (headDirty) headMesh.instanceMatrix.needsUpdate = true;
+          if (beardDirty && beardMesh) beardMesh.instanceMatrix.needsUpdate = true;
           if (armsDirty) {
             armLMesh.instanceMatrix.needsUpdate = true;
             armRMesh.instanceMatrix.needsUpdate = true;
+            handLMesh.instanceMatrix.needsUpdate = true;
+            handRMesh.instanceMatrix.needsUpdate = true;
           }
           if (hairDirty) {
             for (const hm of hairMeshes) hm.instanceMatrix.needsUpdate = true;
@@ -1061,17 +1272,19 @@ export function buildArenaEnvironment(
   };
 
   if (arenaId === 'sport_zali') {
-    scene.background = new THREE.Color('#09101f');
-    scene.fog = new THREE.FogExp2('#09101f', 0.015);
+    scene.background = new THREE.Color('#091124');
+    scene.fog = new THREE.FogExp2('#091124', 0.0115);
 
-    // Semi-reflective stadium arena floor with inlaid gold & royal perimeter ring
+    // Polished terrazzo & brass-inlaid arena concourse floor
+    const floorTex = createStadiumFloorTexture(anisotropy);
+    texs.push(floorTex);
     const floorGeo = track(new THREE.CircleGeometry(46, 56));
     const floorMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: '#0e1628',
-        roughness: 0.36,
-        metalness: 0.32,
-        envMapIntensity: 0.95,
+        map: floorTex,
+        roughness: 0.30,
+        metalness: 0.28,
+        envMapIntensity: 1.05,
       }),
     );
     const floor = new THREE.Mesh(floorGeo, floorMat);
@@ -1289,21 +1502,60 @@ export function buildArenaEnvironment(
     banner.position.set(-0.2, 6.2, -13.6);
     group.add(banner);
 
-    // Deep Stadium Outer Wall, Upper Concourse Ribbon & Acoustic Roof Ribs for background depth
+    // Grand Sports Palace Upper Gallery Wall (VIP skyboxes + digital LED frieze) & Domed Ceiling
+    const facadeTex = createStadiumFacadeTexture(anisotropy);
+    const roofTex = createStadiumRoofTexture(anisotropy);
+    texs.push(facadeTex, roofTex);
+
     const outerWallGeo = track(
-      new THREE.CylinderGeometry(23.5, 23.5, 13.5, 42, 1, true, Math.PI * 0.56, Math.PI * 1.88),
+      new THREE.CylinderGeometry(23.5, 23.5, 13.6, 48, 1, true),
     );
     const outerWallMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: '#0b1324',
-        roughness: 0.85,
-        metalness: 0.18,
+        map: facadeTex,
+        emissiveMap: facadeTex,
+        emissive: '#ffd584',
+        emissiveIntensity: 0.28,
+        roughness: 0.72,
+        metalness: 0.16,
         side: THREE.BackSide,
       }),
     );
     const outerWall = new THREE.Mesh(outerWallGeo, outerWallMat);
     outerWall.position.y = 6.2;
     group.add(outerWall);
+
+    // Ribbed curved stadium cupola roof dome + glowing skylight oculus
+    const cupolaPts = [
+      new THREE.Vector2(23.6, 12.6),
+      new THREE.Vector2(21.0, 14.8),
+      new THREE.Vector2(15.5, 16.8),
+      new THREE.Vector2(8.8, 17.8),
+      new THREE.Vector2(4.2, 18.2),
+    ];
+    const cupolaGeo = track(new THREE.LatheGeometry(cupolaPts, 48));
+    const cupolaMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: roofTex,
+        emissiveMap: roofTex,
+        emissive: '#93c5fd',
+        emissiveIntensity: 0.22,
+        roughness: 0.65,
+        metalness: 0.25,
+        side: THREE.BackSide,
+      }),
+    );
+    const cupola = new THREE.Mesh(cupolaGeo, cupolaMat);
+    group.add(cupola);
+
+    const oculusGeo = track(new THREE.CircleGeometry(4.3, 32));
+    const oculusMat = trackMat(
+      new THREE.MeshBasicMaterial({ color: '#bae6fd', side: THREE.DoubleSide }),
+    );
+    const oculus = new THREE.Mesh(oculusGeo, oculusMat);
+    oculus.rotation.x = Math.PI / 2;
+    oculus.position.y = 18.18;
+    group.add(oculus);
 
     // Illuminated upper stadium fascia LED trim ring
     const fasciaGeo = track(
@@ -1446,13 +1698,15 @@ export function buildArenaEnvironment(
     group.add(frontFill);
   } else if (arenaId === 'aqsham_maydani') {
     // Twilight Golden-Hour Steppe & Detailed Traditional Yurt (Oqshom Maydoni)
-    scene.background = new THREE.Color('#643734');
-    scene.fog = new THREE.FogExp2('#643734', 0.0115);
-    addSkyDome('#1c1230', '#963b3f', '#e88b45');
+    scene.background = new THREE.Color('#6b3834');
+    scene.fog = new THREE.FogExp2('#6b3834', 0.0095);
+    addSkyDome('#160f2b', '#8d363e', '#ec9349', { stars: true, warmSun: true });
 
-    const earthGeo = track(new THREE.CircleGeometry(75, 48));
+    const steppeTex = createSteppeGroundTexture(anisotropy);
+    texs.push(steppeTex);
+    const earthGeo = track(new THREE.CircleGeometry(76, 56));
     const earthMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#58412f', roughness: 0.92, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ map: steppeTex, roughness: 0.92, metalness: 0.02 }),
     );
     const earth = new THREE.Mesh(earthGeo, earthMat);
     earth.rotation.x = -Math.PI / 2;
@@ -1463,7 +1717,7 @@ export function buildArenaEnvironment(
     // Carved stone plaza ring + crimson & brass steppe border framing the wrestling mat
     const plazaGeo = track(new THREE.CylinderGeometry(8.9, 9.2, 0.12, 48));
     const plazaMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#453528', roughness: 0.86, metalness: 0.08 }),
+      new THREE.MeshStandardMaterial({ color: '#473629', roughness: 0.84, metalness: 0.08 }),
     );
     const plaza = new THREE.Mesh(plazaGeo, plazaMat);
     plaza.position.y = -0.23;
@@ -1472,7 +1726,7 @@ export function buildArenaEnvironment(
 
     const steppeRimGeo = track(new THREE.RingGeometry(6.9, 7.22, 48));
     const steppeRimMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#c4892a', roughness: 0.36, metalness: 0.72 }),
+      new THREE.MeshStandardMaterial({ color: '#c4892a', roughness: 0.34, metalness: 0.76 }),
     );
     const steppeRim = new THREE.Mesh(steppeRimGeo, steppeRimMat);
     steppeRim.rotation.x = -Math.PI / 2;
@@ -1481,7 +1735,7 @@ export function buildArenaEnvironment(
 
     const steppeCarpetGeo = track(new THREE.RingGeometry(7.22, 8.65, 48));
     const steppeCarpetMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#6b1d23', roughness: 0.85, metalness: 0.06 }),
+      new THREE.MeshStandardMaterial({ color: '#781f26', roughness: 0.84, metalness: 0.06 }),
     );
     const steppeCarpet = new THREE.Mesh(steppeCarpetGeo, steppeCarpetMat);
     steppeCarpet.rotation.x = -Math.PI / 2;
@@ -1495,38 +1749,108 @@ export function buildArenaEnvironment(
     sun.position.set(-6.5, 9.2, -48);
     group.add(sun);
 
-    const sunHaloGeo = track(new THREE.CircleGeometry(13.5, 32));
+    const sunHaloGeo = track(new THREE.CircleGeometry(14.5, 32));
     const sunHaloMat = trackMat(
-      new THREE.MeshBasicMaterial({ color: '#ffb85c', transparent: true, opacity: 0.22, fog: false }),
+      new THREE.MeshBasicMaterial({ color: '#ffb85c', transparent: true, opacity: 0.25, fog: false }),
     );
     const sunHalo = new THREE.Mesh(sunHaloGeo, sunHaloMat);
     sunHalo.position.set(-6.5, 9.2, -48.5);
     group.add(sunHalo);
 
-    // Distant twilight steppe ridges
-    const ridgeGeo = track(new THREE.ConeGeometry(12, 9.5, 7));
-    const ridgeMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#3b2429', roughness: 0.96, metalness: 0.01 }),
+    // Dual-layer rolling steppe mountain ridges (near foothills + far atmospheric peaks)
+    const ridgeGeo = track(new THREE.ConeGeometry(13.5, 9.8, 12));
+    const nearRidgeMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#3b242a', roughness: 0.96, metalness: 0.01 }),
     );
-    const ridges = new THREE.InstancedMesh(ridgeGeo, ridgeMat, 16);
-    for (let i = 0; i < 16; i++) {
-      const a = Math.PI * 0.55 + (i / 15) * Math.PI * 1.9;
-      const r = 42 + (i % 3) * 7;
-      dummy.position.set(Math.sin(a) * r, 3.2, Math.cos(a) * r);
-      dummy.scale.set(1.5 + (i % 3) * 0.4, 0.75 + (i % 3) * 0.35, 1.2);
-      dummy.rotation.y = i * 0.6;
+    const farRidgeMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#58343d', roughness: 0.96, metalness: 0.01 }),
+    );
+    const nearRidges = new THREE.InstancedMesh(ridgeGeo, nearRidgeMat, 18);
+    const farRidges = new THREE.InstancedMesh(ridgeGeo, farRidgeMat, 18);
+    for (let i = 0; i < 18; i++) {
+      const a = Math.PI * 0.45 + (i / 17) * Math.PI * 2.1;
+      const rNear = 36 + (i % 3) * 5;
+      dummy.position.set(Math.sin(a) * rNear, 2.5, Math.cos(a) * rNear);
+      dummy.scale.set(1.7 + (i % 3) * 0.4, 0.55 + (i % 3) * 0.25, 1.3);
+      dummy.rotation.y = i * 0.55;
       dummy.updateMatrix();
-      ridges.setMatrixAt(i, dummy.matrix);
-    }
-    ridges.computeBoundingSphere();
-    group.add(ridges);
+      nearRidges.setMatrixAt(i, dummy.matrix);
 
-    // High-detail Yurt centerpiece with warm glowing interior lantern
+      const rFar = 52 + (i % 4) * 5;
+      dummy.position.set(Math.sin(a + 0.12) * rFar, 4.4, Math.cos(a + 0.12) * rFar);
+      dummy.scale.set(2.2 + (i % 3) * 0.5, 0.9 + (i % 4) * 0.35, 1.5);
+      dummy.rotation.y = i * 0.9;
+      dummy.updateMatrix();
+      farRidges.setMatrixAt(i, dummy.matrix);
+    }
+    nearRidges.computeBoundingSphere();
+    farRidges.computeBoundingSphere();
+    group.add(farRidges, nearRidges);
+
+    // High-detail Yurt centerpiece with warm glowing interior lantern + Suzani tapestry stands
     addDetailedYurt(0, -0.24, -13.6, 1.05, 0);
-    const yurtGlow = new THREE.PointLight('#ffaa44', 5.5, 12, 1.8);
+    const yurtGlow = new THREE.PointLight('#ffaa44', 5.8, 13, 1.8);
     yurtGlow.position.set(0, 1.35, -9.8);
     group.add(yurtGlow);
     torchLights.push(yurtGlow);
+
+    const suzaniTex = createSuzaniBannerTexture(anisotropy);
+    texs.push(suzaniTex);
+    const suzaniPoleMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#4c2b16', roughness: 0.7, metalness: 0.15 }),
+    );
+    const suzaniMat = trackMat(
+      new THREE.MeshStandardMaterial({ map: suzaniTex, side: THREE.DoubleSide, roughness: 0.78 }),
+    );
+    const suzaniPostGeo = track(new THREE.CylinderGeometry(0.06, 0.08, 3.8, 8));
+    const suzaniCrossGeo = track(new THREE.BoxGeometry(1.5, 0.08, 0.08));
+    const suzaniClothGeo = track(new THREE.PlaneGeometry(1.3, 2.75));
+    for (const [sx, sz, sRot] of [
+      [-5.8, -11.4, 0.34],
+      [5.8, -11.4, -0.34],
+      [-9.2, -7.8, 0.62],
+      [9.2, -7.8, -0.62],
+    ]) {
+      const sg = new THREE.Group();
+      sg.position.set(sx, -0.24, sz);
+      sg.rotation.y = sRot;
+      const pL = new THREE.Mesh(suzaniPostGeo, suzaniPoleMat);
+      pL.position.set(-0.7, 1.9, 0);
+      const pR = new THREE.Mesh(suzaniPostGeo, suzaniPoleMat);
+      pR.position.set(0.7, 1.9, 0);
+      const bar = new THREE.Mesh(suzaniCrossGeo, suzaniPoleMat);
+      bar.position.set(0, 3.65, 0);
+      const cloth = new THREE.Mesh(suzaniClothGeo, suzaniMat);
+      cloth.position.set(0, 2.22, 0);
+      sg.add(pL, pR, bar, cloth);
+      group.add(sg);
+    }
+
+    // Stringed festive warm amber steppe lanterns curving behind the yurt
+    const lanternMat = trackMat(
+      new THREE.MeshBasicMaterial({ color: '#ffdf8e' }),
+    );
+    const lanternCapMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#2b1c12', metalness: 0.7, roughness: 0.35 }),
+    );
+    const lanternGeo = track(new THREE.SphereGeometry(0.16, 10, 8));
+    const cordPoints = [
+      new THREE.Vector3(-9.2, 3.4, -7.8),
+      new THREE.Vector3(-5.8, 3.0, -11.4),
+      new THREE.Vector3(0, 4.4, -10.0),
+      new THREE.Vector3(5.8, 3.0, -11.4),
+      new THREE.Vector3(9.2, 3.4, -7.8),
+    ];
+    const cordCurve = new THREE.CatmullRomCurve3(cordPoints);
+    const cordGeo = track(new THREE.TubeGeometry(cordCurve, 32, 0.02, 5, false));
+    group.add(new THREE.Mesh(cordGeo, lanternCapMat));
+    for (let l = 1; l <= 13; l++) {
+      const pt = cordCurve.getPoint(l / 14);
+      const lm = new THREE.Mesh(lanternGeo, lanternMat);
+      lm.position.set(pt.x, pt.y - 0.16, pt.z);
+      lm.scale.set(0.85, 1.2, 0.85);
+      group.add(lm);
+    }
 
     // Flanking carved balustrade fence segments around steppe plaza
     const balMaps = createBalustradeMaps(anisotropy);
@@ -1576,7 +1900,7 @@ export function buildArenaEnvironment(
     ];
     const postGeo = track(new THREE.CylinderGeometry(0.14, 0.2, 1.6, 8));
     const bowlGeo = track(new THREE.CylinderGeometry(0.38, 0.16, 0.28, 10));
-    const flameGeo = track(new THREE.ConeGeometry(0.24, 0.56, 8));
+    const flameGeo = track(new THREE.ConeGeometry(0.24, 0.62, 8));
     const emberGeo = track(new THREE.SphereGeometry(0.22, 8, 8));
     const ironMat = trackMat(
       new THREE.MeshStandardMaterial({ color: '#2b2625', metalness: 0.82, roughness: 0.35 }),
@@ -1594,10 +1918,12 @@ export function buildArenaEnvironment(
       const ember = new THREE.Mesh(emberGeo, emberMat);
       ember.position.set(bx, 1.58, bz);
       const flame = new THREE.Mesh(flameGeo, flameMat);
-      flame.position.set(bx, 1.84, bz);
+      flame.position.set(bx, 1.88, bz);
+      flame.userData.baseY = 1.88;
+      torchFlames.push(flame);
       const baseGlow = new THREE.Mesh(
-        track(new THREE.RingGeometry(0.28, 0.65, 16)),
-        trackMat(new THREE.MeshBasicMaterial({ color: '#f59e0b', transparent: true, opacity: 0.24, side: THREE.DoubleSide })),
+        track(new THREE.RingGeometry(0.28, 0.72, 16)),
+        trackMat(new THREE.MeshBasicMaterial({ color: '#f59e0b', transparent: true, opacity: 0.26, side: THREE.DoubleSide })),
       );
       baseGlow.rotation.x = -Math.PI / 2;
       baseGlow.position.set(bx, -0.21, bz);
@@ -1611,31 +1937,54 @@ export function buildArenaEnvironment(
       }
     });
 
-    // Steppe rocks & desert shrubs perimeter
-    const shrubGeo = track(new THREE.DodecahedronGeometry(0.45, 0));
-    const shrubMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#4d5b36', roughness: 0.92, metalness: 0.02 }),
-    );
-    const shrubs = new THREE.InstancedMesh(shrubGeo, shrubMat, 36);
-    for (let i = 0; i < 36; i++) {
-      const a = (i / 36) * Math.PI * 2;
-      const r = 13.5 + (i % 4) * 3.5;
-      dummy.position.set(Math.cos(a) * r, -0.05, Math.sin(a) * r);
-      dummy.scale.set(0.8 + (i % 3) * 0.35, 0.6 + (i % 2) * 0.3, 0.8 + (i % 3) * 0.25);
+    // Multi-part steppe acacia/tamarisk trees & shrubs along outer perimeter
+    const steppeTrunkGeo = track(new THREE.CylinderGeometry(0.09, 0.16, 1.8, 7));
+    const steppeTrunkMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4a3222', roughness: 0.9 }));
+    const canopyGeo = track(new THREE.IcosahedronGeometry(0.95, 1));
+    const canopyMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0.02 }));
+    const treeCount = 22;
+    const treeTrunks = new THREE.InstancedMesh(steppeTrunkGeo, steppeTrunkMat, treeCount);
+    const treeCrowns = new THREE.InstancedMesh(canopyGeo, canopyMat, treeCount * 2);
+    const leafCol = new THREE.Color();
+    const leafPalette = ['#4b5e36', '#3f522d', '#5c6b3b', '#6d6b38'];
+    for (let i = 0; i < treeCount; i++) {
+      const a = Math.PI * 0.45 + (i / (treeCount - 1)) * Math.PI * 2.1;
+      const r = 15.5 + (i % 4) * 3.8;
+      const tx = Math.sin(a) * r;
+      const tz = Math.cos(a) * r;
+      const sc = 0.85 + (i % 3) * 0.22;
+      dummy.position.set(tx, 0.65 * sc - 0.24, tz);
+      dummy.rotation.set((i % 2 === 0 ? 0.08 : -0.06), i * 1.1, 0);
+      dummy.scale.set(sc, sc, sc);
       dummy.updateMatrix();
-      shrubs.setMatrixAt(i, dummy.matrix);
+      treeTrunks.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(tx, 1.75 * sc - 0.24, tz);
+      dummy.scale.set(1.35 * sc, 0.62 * sc, 1.25 * sc);
+      dummy.updateMatrix();
+      treeCrowns.setMatrixAt(i * 2, dummy.matrix);
+      leafCol.set(leafPalette[i % leafPalette.length]);
+      treeCrowns.setColorAt(i * 2, leafCol);
+
+      dummy.position.set(tx + 0.35 * sc, 2.05 * sc - 0.24, tz - 0.25 * sc);
+      dummy.scale.set(0.95 * sc, 0.52 * sc, 0.92 * sc);
+      dummy.updateMatrix();
+      treeCrowns.setMatrixAt(i * 2 + 1, dummy.matrix);
+      leafCol.set(leafPalette[(i + 1) % leafPalette.length]);
+      treeCrowns.setColorAt(i * 2 + 1, leafCol);
     }
-    shrubs.computeBoundingSphere();
-    group.add(shrubs);
+    treeTrunks.computeBoundingSphere();
+    treeCrowns.computeBoundingSphere();
+    group.add(treeTrunks, treeCrowns);
 
     addFlagBanner(-6.0, -0.24, -10.2, 'uzb', 1.02);
     addFlagBanner(3.5, -0.24, -10.2, 'uzb', 1.02);
 
     // Three-point sunset & twilight lighting
-    const hemi = new THREE.HemisphereLight('#fbbf24', '#3b241d', 0.98);
+    const hemi = new THREE.HemisphereLight('#fbbf24', '#3b241d', 1.02);
     group.add(hemi);
 
-    const sunKey = new THREE.DirectionalLight('#ffba6b', 2.35);
+    const sunKey = new THREE.DirectionalLight('#ffba6b', 2.38);
     sunKey.position.set(-7, 10, 7.5);
     if (!isSoftwareGl) {
       sunKey.castShadow = true;
@@ -1649,22 +1998,24 @@ export function buildArenaEnvironment(
     }
     group.add(sunKey);
 
-    const rimTwilight = new THREE.DirectionalLight('#f97316', 1.15);
+    const rimTwilight = new THREE.DirectionalLight('#f97316', 1.2);
     rimTwilight.position.set(6, 5.5, -9);
     group.add(rimTwilight);
 
-    const fillWarm = new THREE.DirectionalLight('#fde68a', 0.72);
+    const fillWarm = new THREE.DirectionalLight('#fde68a', 0.76);
     fillWarm.position.set(4, 2.5, 9);
     group.add(fillWarm);
   } else {
-    // Registon Maydoni — Monumental Samarkand Turquoise Dome Pishtaq & Minarets
-    scene.background = new THREE.Color('#7ca3c4');
-    scene.fog = new THREE.FogExp2('#c2a580', 0.0095);
-    addSkyDome('#1d4473', '#5282ad', '#e6c596');
+    // Registon Maydoni — Monumental Samarkand Courtyard Square, Pishtaq, Arcades & Minarets
+    scene.background = new THREE.Color('#74a3cb');
+    scene.fog = new THREE.FogExp2('#c8aa86', 0.0082);
+    addSkyDome('#183e70', '#4f86b8', '#e9caa0', { warmSun: true });
 
-    const sandGeo = track(new THREE.CircleGeometry(80, 48));
+    const courtyardTileTex = createSamarkandCourtyardTexture(anisotropy);
+    texs.push(courtyardTileTex);
+    const sandGeo = track(new THREE.CircleGeometry(82, 56));
     const sandMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#c4a47b', roughness: 0.85, metalness: 0.04 }),
+      new THREE.MeshStandardMaterial({ map: courtyardTileTex, roughness: 0.78, metalness: 0.06 }),
     );
     const sand = new THREE.Mesh(sandGeo, sandMat);
     sand.rotation.x = -Math.PI / 2;
@@ -1675,7 +2026,7 @@ export function buildArenaEnvironment(
     // Carved Samarkand stone courtyard plaza ring + turquoise & gold architectural inlay
     const courtyardGeo = track(new THREE.CylinderGeometry(9.6, 9.9, 0.14, 48));
     const courtyardMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#8f7254', roughness: 0.78, metalness: 0.08 }),
+      new THREE.MeshStandardMaterial({ color: '#9c7d5d', roughness: 0.72, metalness: 0.08 }),
     );
     const courtyard = new THREE.Mesh(courtyardGeo, courtyardMat);
     courtyard.position.y = -0.22;
@@ -1684,7 +2035,7 @@ export function buildArenaEnvironment(
 
     const regRimGeo = track(new THREE.RingGeometry(6.95, 7.28, 48));
     const regRimMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#0e7490', roughness: 0.34, metalness: 0.35 }),
+      new THREE.MeshStandardMaterial({ color: '#0e7490', roughness: 0.30, metalness: 0.38 }),
     );
     const regRim = new THREE.Mesh(regRimGeo, regRimMat);
     regRim.rotation.x = -Math.PI / 2;
@@ -1693,7 +2044,7 @@ export function buildArenaEnvironment(
 
     const regGoldRim = new THREE.Mesh(
       track(new THREE.RingGeometry(7.28, 7.42, 48)),
-      trackMat(new THREE.MeshStandardMaterial({ color: '#eab349', roughness: 0.25, metalness: 0.85 })),
+      trackMat(new THREE.MeshStandardMaterial({ color: '#eab349', roughness: 0.24, metalness: 0.85 })),
     );
     regGoldRim.rotation.x = -Math.PI / 2;
     regGoldRim.position.y = -0.144;
@@ -1701,16 +2052,20 @@ export function buildArenaEnvironment(
 
     // Monumental Samarkand Registon Pishtaq Arch (brick + turquoise majolica tilework)
     const archTex = createBrickArchTexture(anisotropy);
-    texs.push(archTex);
+    const arcadeTex = createRegistonArcadeTexture(anisotropy);
+    texs.push(archTex, arcadeTex);
     const archMat = trackMat(
-      new THREE.MeshStandardMaterial({ map: archTex, roughness: 0.68, metalness: 0.08 }),
+      new THREE.MeshStandardMaterial({ map: archTex, roughness: 0.66, metalness: 0.08 }),
+    );
+    const arcadeMat = trackMat(
+      new THREE.MeshStandardMaterial({ map: arcadeTex, roughness: 0.7, metalness: 0.08 }),
     );
     const turquoiseDomeMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: '#0891b2',
-        roughness: 0.24,
-        metalness: 0.35,
-        envMapIntensity: 1.25,
+        roughness: 0.22,
+        metalness: 0.38,
+        envMapIntensity: 1.35,
       }),
     );
     const spireGoldMat = trackMat(
@@ -1718,7 +2073,7 @@ export function buildArenaEnvironment(
     );
 
     const archGroup = new THREE.Group();
-    archGroup.position.set(0, -0.24, -13.2);
+    archGroup.position.set(0, -0.24, -13.6);
 
     const pillarGeo = track(new THREE.BoxGeometry(2.8, 9.2, 2.4));
     const pillarL = new THREE.Mesh(pillarGeo, archMat);
@@ -1733,7 +2088,6 @@ export function buildArenaEnvironment(
     lintel.position.set(0, 8.2, 0);
     lintel.castShadow = !isSoftwareGl;
 
-    // Gold Pishtaq trim frame & arch molding
     const pishtaqFrame = new THREE.Mesh(track(new THREE.BoxGeometry(11.6, 0.22, 2.65)), spireGoldMat);
     pishtaqFrame.position.set(0, 9.65, 0);
     const vaultGeo = track(new THREE.TorusGeometry(2.6, 0.72, 10, 24, Math.PI));
@@ -1742,7 +2096,6 @@ export function buildArenaEnvironment(
     const vaultGoldTrim = new THREE.Mesh(track(new THREE.TorusGeometry(2.05, 0.09, 8, 24, Math.PI)), spireGoldMat);
     vaultGoldTrim.position.set(0, 4.8, 0.55);
 
-    // Twin Flanking Samarkand Ribbed Turquoise Domes + Drums + Golden Dome Ribs
     const drumGeo = track(new THREE.CylinderGeometry(1.75, 1.85, 2.2, 20));
     const drumCollarGeo = track(new THREE.CylinderGeometry(1.86, 1.86, 0.16, 20));
     const domePts = [
@@ -1780,7 +2133,6 @@ export function buildArenaEnvironment(
       }
     }
 
-    // Twin Slender Corner Minarets (Guldasta) flanking the complex with gold collar bands
     const minaretGeo = track(new THREE.CylinderGeometry(0.58, 0.88, 12.2, 16));
     const minBandGeo = track(new THREE.CylinderGeometry(0.74, 0.76, 0.22, 16));
     const lanternCapGeo = track(new THREE.SphereGeometry(0.62, 14, 12));
@@ -1798,25 +2150,71 @@ export function buildArenaEnvironment(
       archGroup.add(min, bandMid, bandTop, cap, mSpire);
     }
 
+    // Flanking Two-Story Madrasa Courtyard Arcade Wings enclosing the Registon Square
+    const arcadeWingGeo = track(new THREE.BoxGeometry(15.5, 6.2, 1.6));
+    const arcadeRoofGeo = track(new THREE.BoxGeometry(15.8, 0.26, 1.8));
+    for (const side of [-1, 1]) {
+      const wingGrp = new THREE.Group();
+      wingGrp.position.set(side * 15.8, 3.1, 6.4);
+      wingGrp.rotation.y = side * -1.16;
+      const wall = new THREE.Mesh(arcadeWingGeo, arcadeMat);
+      const cornice = new THREE.Mesh(arcadeRoofGeo, spireGoldMat);
+      cornice.position.y = 3.22;
+      wingGrp.add(wall, cornice);
+      archGroup.add(wingGrp);
+    }
+
     archGroup.add(pillarL, pillarR, lintel, pishtaqFrame, vault, vaultGoldTrim);
     group.add(archGroup);
 
-    // Ornate cypress trees & lantern pillars framing the courtyard
-    const trunkGeo = track(new THREE.CylinderGeometry(0.14, 0.2, 1.2, 8));
-    const trunkMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4c3220', roughness: 0.9 }));
-    const cyprGeo = track(new THREE.ConeGeometry(0.75, 4.2, 10));
-    const cyprMat = trackMat(new THREE.MeshStandardMaterial({ color: '#1b4332', roughness: 0.85 }));
-    for (const [cx, cz] of [
-      [-9.8, -6.2],
-      [9.8, -6.2],
-      [-10.4, 1.5],
-      [10.4, 1.5],
+    // Ornate Twin Courtyard Reflecting Pools (Hovuz) & Stone Planters
+    const poolCurbGeo = track(new THREE.CylinderGeometry(1.65, 1.78, 0.34, 8));
+    const poolWaterGeo = track(new THREE.CylinderGeometry(1.42, 1.42, 0.36, 8));
+    const poolWaterMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#0284c7',
+        roughness: 0.08,
+        metalness: 0.45,
+        envMapIntensity: 1.5,
+      }),
+    );
+    for (const [px, pz] of [
+      [-9.8, -8.8],
+      [9.8, -8.8],
     ]) {
+      const curb = new THREE.Mesh(poolCurbGeo, courtyardMat);
+      curb.position.set(px, -0.07, pz);
+      const water = new THREE.Mesh(poolWaterGeo, poolWaterMat);
+      water.position.set(px, -0.05, pz);
+      group.add(curb, water);
+    }
+
+    // Multi-tiered sculpted Samarkand Cypress Trees in carved stone planters
+    const planterGeo = track(new THREE.CylinderGeometry(0.85, 0.92, 0.38, 10));
+    const trunkGeo = track(new THREE.CylinderGeometry(0.14, 0.2, 1.15, 8));
+    const trunkMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4c3220', roughness: 0.9 }));
+    const cyprTier1Geo = track(new THREE.ConeGeometry(0.85, 2.0, 12));
+    const cyprTier2Geo = track(new THREE.ConeGeometry(0.66, 1.9, 12));
+    const cyprTier3Geo = track(new THREE.ConeGeometry(0.45, 1.75, 12));
+    const cyprMat = trackMat(new THREE.MeshStandardMaterial({ color: '#1b4332', roughness: 0.84 }));
+    const cyprTopMat = trackMat(new THREE.MeshStandardMaterial({ color: '#265943', roughness: 0.84 }));
+    for (const [cx, cz] of [
+      [-10.2, -4.4],
+      [10.2, -4.4],
+      [-10.8, 2.2],
+      [10.8, 2.2],
+    ]) {
+      const planter = new THREE.Mesh(planterGeo, courtyardMat);
+      planter.position.set(cx, -0.05, cz);
       const tr = new THREE.Mesh(trunkGeo, trunkMat);
-      tr.position.set(cx, 0.36, cz);
-      const foliage = new THREE.Mesh(cyprGeo, cyprMat);
-      foliage.position.set(cx, 2.8, cz);
-      group.add(tr, foliage);
+      tr.position.set(cx, 0.52, cz);
+      const f1 = new THREE.Mesh(cyprTier1Geo, cyprMat);
+      f1.position.set(cx, 1.85, cz);
+      const f2 = new THREE.Mesh(cyprTier2Geo, cyprMat);
+      f2.position.set(cx, 2.95, cz);
+      const f3 = new THREE.Mesh(cyprTier3Geo, cyprTopMat);
+      f3.position.set(cx, 3.95, cz);
+      group.add(planter, tr, f1, f2, f3);
     }
 
     addOrnateLanternPillar(-5.4, -0.24, -7.8, false);
@@ -1828,7 +2226,7 @@ export function buildArenaEnvironment(
       const side = i < 21 ? -1 : 1;
       const idx = i % 21;
       const px = side * (8.4 + (idx % 3) * 1.15);
-      const pz = -8.2 + Math.floor(idx / 3) * 2.15;
+      const pz = -6.8 + Math.floor(idx / 3) * 2.15;
       valleyCrowd.push({
         x: px,
         y: -0.22,
@@ -1840,17 +2238,17 @@ export function buildArenaEnvironment(
     }
     addArticulatedCrowd(valleyCrowd);
 
-    // Distant canyon / Zarafshan mountain silhouettes
-    const mtnGeo = track(new THREE.ConeGeometry(9.5, 12, 6));
+    // Distant hazy Zarafshan mountain range silhouettes
+    const mtnGeo = track(new THREE.ConeGeometry(12.5, 13.5, 10));
     const mtnMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#8f7257', roughness: 0.95, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ color: '#94785f', roughness: 0.95, metalness: 0.02 }),
     );
-    const mtns = new THREE.InstancedMesh(mtnGeo, mtnMat, 14);
-    for (let i = 0; i < 14; i++) {
-      const a = Math.PI * 0.65 + (i / 13) * Math.PI * 1.7;
-      const r = 40 + (i % 3) * 8;
-      dummy.position.set(Math.sin(a) * r, 4.8, Math.cos(a) * r);
-      dummy.scale.set(1.3 + (i % 3) * 0.4, 0.8 + (i % 4) * 0.35, 1.1);
+    const mtns = new THREE.InstancedMesh(mtnGeo, mtnMat, 16);
+    for (let i = 0; i < 16; i++) {
+      const a = Math.PI * 0.55 + (i / 15) * Math.PI * 1.9;
+      const r = 46 + (i % 3) * 8;
+      dummy.position.set(Math.sin(a) * r, 4.6, Math.cos(a) * r);
+      dummy.scale.set(1.5 + (i % 3) * 0.4, 0.8 + (i % 4) * 0.35, 1.2);
       dummy.rotation.y = i * 0.7;
       dummy.updateMatrix();
       mtns.setMatrixAt(i, dummy.matrix);
@@ -1862,10 +2260,10 @@ export function buildArenaEnvironment(
     addFlagBanner(4.2, -0.24, -9.8, 'uzb', 1.05);
 
     // Three-point golden sunlight + warm courtyard bounce
-    const hemi = new THREE.HemisphereLight('#fde68a', '#7c5333', 1.1);
+    const hemi = new THREE.HemisphereLight('#fde68a', '#7c5333', 1.12);
     group.add(hemi);
 
-    const sunKey = new THREE.DirectionalLight('#fff2cc', 2.42);
+    const sunKey = new THREE.DirectionalLight('#fff2cc', 2.45);
     sunKey.position.set(8, 14, 9);
     if (!isSoftwareGl) {
       sunKey.castShadow = true;
@@ -1879,11 +2277,11 @@ export function buildArenaEnvironment(
     }
     group.add(sunKey);
 
-    const skyRim = new THREE.DirectionalLight('#bae6fd', 1.08);
+    const skyRim = new THREE.DirectionalLight('#bae6fd', 1.12);
     skyRim.position.set(-7, 7, -8);
     group.add(skyRim);
 
-    const sandBounce = new THREE.DirectionalLight('#fcd34d', 0.68);
+    const sandBounce = new THREE.DirectionalLight('#fcd34d', 0.72);
     sandBounce.position.set(-3, 2.2, 8);
     group.add(sandBounce);
   }
@@ -1897,13 +2295,22 @@ export function buildArenaEnvironment(
       for (let i = 0; i < torchLights.length; i++) {
         torchLights[i].intensity = 4.8 + Math.sin(time * 10 + i * 2.1) * 0.9;
       }
+      for (let i = 0; i < torchFlames.length; i++) {
+        const fl = torchFlames[i];
+        const flicker = Math.sin(time * 13 + i * 1.9);
+        fl.scale.set(1 + flicker * 0.12, 1 + Math.cos(time * 16 + i) * 0.18, 1 - flicker * 0.1);
+        fl.position.y = (fl.userData.baseY as number) + flicker * 0.025;
+      }
       for (const cg of crowdGroups) {
         const clap = Math.abs(Math.sin(time * 4.2 + cg.phase)) * 0.02;
         const nod = Math.sin(time * 1.8 + cg.phase) * 0.009;
         cg.head.position.y = nod;
+        if (cg.beard) cg.beard.position.y = nod;
         for (const hm of cg.hairMeshes) hm.position.y = nod;
         cg.armL.position.y = clap;
         cg.armR.position.y = clap * 0.85;
+        cg.handL.position.y = clap;
+        cg.handR.position.y = clap * 0.85;
       }
       for (let i = 0; i < activeCrowdUpdates.length; i++) {
         activeCrowdUpdates[i](time);
