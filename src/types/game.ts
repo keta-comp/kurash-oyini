@@ -227,6 +227,10 @@ export type CombatActionType =
   | 'side_throw'
   | 'backward_takedown'
   | 'balance_break'
+  | 'ear_collar_throw'
+  | 'kneel_takedown'
+  | 'inner_reap'
+  | 'belt_snap_slam'
   | 'thrown'
   | 'falling_forward'
   | 'falling_backward'
@@ -246,11 +250,15 @@ export type WrestlingTechniqueId =
   | 'kotarib_uloqtirish'
   | 'yon_tomonga'
   | 'orqaga_yiqitish'
-  | 'muvozanatdan_chiqarish';
+  | 'muvozanatdan_chiqarish'
+  | 'quloqdan_olish'
+  | 'tizzalab_yiqitish'
+  | 'ichdan_chil'
+  | 'belbogdan_siltash';
 
 export interface WrestlingTechniqueConfig {
   id: WrestlingTechniqueId;
-  keyNum: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  keyNum: number;
   name: string;
   shortName: string;
   englishName: string;

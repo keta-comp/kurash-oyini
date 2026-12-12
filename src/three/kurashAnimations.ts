@@ -20,6 +20,10 @@ export type KurashClipName =
   | 'side_throw'
   | 'backward_takedown'
   | 'balance_break'
+  | 'ear_collar_throw'
+  | 'kneel_takedown'
+  | 'inner_reap'
+  | 'belt_snap_slam'
   | 'thrown'
   | 'falling_forward'
   | 'falling_backward'
@@ -1849,6 +1853,409 @@ export function createKurashAnimationClips(): Record<KurashClipName, THREE.Anima
     ),
   );
 
+  // 18b. Technique 9: Halol quloqdan olish (High Ear/Collar Snap Throw, 1.34s)
+  // commitTime=0.29 (0.389s), impactTime=0.78 (1.045s)
+  const ear_collar_throw = buildClipFromFrames(
+    'EarCollarThrow',
+    1.34,
+    groundKeyframes(
+      [
+        { time: 0, hipsPos: [0, 0.89, 0.04], bones: STANCE_BASE },
+        {
+          // Phase 1: High snatch reaching up to opponent's ear-level collar & pulling sleeve skyward
+          time: 0.19,
+          hipsPos: [-0.02, 0.9, 0.08],
+          bones: mergePose({
+            mixamorigHips: [0, -0.78, 0],
+            mixamorigSpine: [0.1, -0.26, -0.06],
+            mixamorigSpine1: [0.08, -0.2, 0],
+            mixamorigHead: [-0.1, -0.14, 0],
+            mixamorigRightShoulder: [0, 0.24, -0.26],
+            mixamorigRightArm: [0.34, 1.32, -0.42],
+            mixamorigRightForeArm: [0, 1.48, 0],
+            mixamorigLeftArm: [0.28, -1.24, -0.12],
+            mixamorigLeftForeArm: [0, -1.32, 0],
+            mixamorigLeftUpLeg: [-0.52, 0.08, 0.08],
+            mixamorigLeftLeg: [0.88, 0, 0],
+            mixamorigLeftFoot: [-0.36, 0, 0],
+            mixamorigRightUpLeg: [-0.46, -0.06, -0.08],
+            mixamorigRightLeg: [0.8, 0, 0],
+            mixamorigRightFoot: [-0.34, 0, 0],
+          }),
+        },
+        {
+          // Phase 2 Tsukuri (commitTime=0.39s): sharp diagonal collar snap-pull & deep pivot under shoulder
+          time: 0.39,
+          hipsPos: [-0.03, 0.72, 0.09],
+          bones: mergePose({
+            mixamorigHips: [0, -2.56, 0],
+            mixamorigSpine: [0.36, -0.28, -0.12],
+            mixamorigSpine1: [0.3, -0.2, -0.08],
+            mixamorigHead: [-0.14, -0.22, 0],
+            mixamorigRightShoulder: [0, 0.28, -0.2],
+            mixamorigRightArm: [0.28, 1.38, -0.34],
+            mixamorigRightForeArm: [0, 1.56, 0],
+            mixamorigLeftArm: [0.24, -1.32, -0.24],
+            mixamorigLeftForeArm: [0, -1.38, 0],
+            mixamorigLeftUpLeg: [-0.98, 0.06, 0.1],
+            mixamorigLeftLeg: [1.62, 0, 0],
+            mixamorigLeftFoot: [-0.64, 0, 0],
+            mixamorigRightUpLeg: [-0.92, -0.06, -0.1],
+            mixamorigRightLeg: [1.54, 0, 0],
+            mixamorigRightFoot: [-0.62, 0, 0],
+          }),
+        },
+        {
+          // Phase 3 Lift: explosive hip drive hoisting defender over high collar-shoulder line
+          time: 0.64,
+          hipsPos: [0, 0.91, 0.11],
+          bones: mergePose({
+            mixamorigHips: [0, -2.92, 0],
+            mixamorigSpine: [0.6, -0.22, 0.14],
+            mixamorigSpine1: [0.5, -0.18, 0.1],
+            mixamorigHead: [0.04, -0.24, 0],
+            mixamorigRightArm: [0.3, 1.44, 0.22],
+            mixamorigRightForeArm: [0, 1.24, 0],
+            mixamorigLeftArm: [0.26, -1.38, -0.32],
+            mixamorigLeftForeArm: [0, -1.04, 0],
+            mixamorigLeftUpLeg: [-0.34, 0, 0.08],
+            mixamorigLeftLeg: [0.56, 0, 0],
+            mixamorigLeftFoot: [-0.22, 0, 0],
+            mixamorigRightUpLeg: [-0.28, 0, -0.08],
+            mixamorigRightLeg: [0.46, 0, 0],
+            mixamorigRightFoot: [-0.18, 0, 0],
+          }),
+        },
+        {
+          // Phase 4 Kake Slam (impactTime ≈ 1.05s): crisp diagonal whip driving opponent onto upper back
+          time: 0.96,
+          hipsPos: [0.02, 0.87, 0.12],
+          bones: mergePose({
+            mixamorigHips: [0, -3.02, 0],
+            mixamorigSpine: [0.78, 0.12, 0.2],
+            mixamorigSpine1: [0.64, 0.1, 0.14],
+            mixamorigHead: [0.18, -0.24, 0],
+            mixamorigRightArm: [0.34, 1.48, 0.48],
+            mixamorigRightForeArm: [0, 0.96, 0],
+            mixamorigLeftArm: [0.28, -1.44, -0.44],
+            mixamorigLeftForeArm: [0, -0.82, 0],
+            mixamorigLeftUpLeg: [-0.42, 0, 0.09],
+            mixamorigLeftLeg: [0.7, 0, 0],
+            mixamorigLeftFoot: [-0.28, 0, 0],
+            mixamorigRightUpLeg: [-0.34, 0, -0.09],
+            mixamorigRightLeg: [0.58, 0, 0],
+            mixamorigRightFoot: [-0.24, 0, 0],
+          }),
+        },
+        {
+          time: 1.15,
+          hipsPos: [0, 0.895, 0.06],
+          bones: mergePose({
+            mixamorigHips: [0, -1.42, 0],
+            mixamorigSpine: [0.24, 0.18, 0],
+            mixamorigRightArm: [0.2, 1.15, 0.36],
+            mixamorigLeftArm: [0.18, -1.0, -0.44],
+          }),
+        },
+        { time: 1.34, hipsPos: [0, 0.915, 0], bones: STANCE_BASE },
+      ],
+      { snapFeet: true },
+    ),
+  );
+
+  // 18c. Technique 10: Tizzalab yiqitish (Kneel-Drop Takedown, 1.18s)
+  // commitTime=0.27 (0.319s), impactTime=0.72 (0.85s)
+  const kneel_takedown = buildClipFromFrames(
+    'KneelTakedown',
+    1.18,
+    groundKeyframes(
+      [
+        { time: 0, hipsPos: [0, 0.89, 0.04], bones: STANCE_BASE },
+        {
+          // Phase 1: Explosive level-change dip loading hips forward
+          time: 0.15,
+          hipsPos: [0, 0.74, 0.09],
+          bones: mergePose({
+            mixamorigHips: [0, -0.18, 0],
+            mixamorigSpine: [0.32, 0.06, 0],
+            mixamorigSpine1: [0.22, 0.06, 0],
+            mixamorigLeftArm: [0.18, -1.26, -0.26],
+            mixamorigLeftForeArm: [0, -1.18, 0],
+            mixamorigRightArm: [0.18, 1.26, 0.26],
+            mixamorigRightForeArm: [0, 1.18, 0],
+            mixamorigLeftUpLeg: [-0.72, 0.08, 0.08],
+            mixamorigLeftLeg: [1.34, 0, 0],
+            mixamorigLeftFoot: [-0.56, 0, 0],
+            mixamorigRightUpLeg: [-0.94, -0.06, -0.08],
+            mixamorigRightLeg: [1.32, 0, 0],
+            mixamorigRightFoot: [-0.38, 0, 0],
+          }),
+        },
+        {
+          // Phase 2 (commitTime=0.32s): Deep kneeling penetration onto rear knee & tight belt/thigh lock
+          time: 0.32,
+          hipsPos: [0, 0.58, 0.17],
+          bones: mergePose({
+            mixamorigHips: [0, -0.1, 0],
+            mixamorigSpine: [0.36, 0.12, -0.08],
+            mixamorigSpine1: [0.28, 0.1, -0.06],
+            mixamorigHead: [-0.24, 0, 0],
+            mixamorigLeftArm: [0.08, -1.36, -0.34],
+            mixamorigLeftForeArm: [0, -1.24, 0],
+            mixamorigRightArm: [0.08, 1.36, 0.34],
+            mixamorigRightForeArm: [0, 1.24, 0],
+            mixamorigLeftUpLeg: [-0.08, 0.08, 0.08],
+            mixamorigLeftLeg: [1.54, 0, 0],
+            mixamorigLeftFoot: [-0.52, 0, 0],
+            mixamorigRightUpLeg: [-1.36, -0.08, -0.08],
+            mixamorigRightLeg: [1.32, 0, 0],
+            mixamorigRightFoot: [-0.06, 0, 0],
+          }),
+        },
+        {
+          // Phase 3: Powerful upward-diagonal shoulder & hip drive off the kneeling lunge
+          time: 0.56,
+          hipsPos: [0.03, 0.72, 0.24],
+          bones: mergePose({
+            mixamorigHips: [0, 0.22, 0],
+            mixamorigSpine: [0.42, 0.24, 0.1],
+            mixamorigSpine1: [0.32, 0.2, 0.08],
+            mixamorigHead: [-0.14, 0.1, 0],
+            mixamorigLeftArm: [0.16, -1.42, -0.22],
+            mixamorigLeftForeArm: [0, -0.84, 0],
+            mixamorigRightArm: [0.16, 1.42, 0.22],
+            mixamorigRightForeArm: [0, 0.84, 0],
+            mixamorigLeftUpLeg: [0.28, 0.04, 0.08],
+            mixamorigLeftLeg: [0.96, 0, 0],
+            mixamorigLeftFoot: [-0.44, 0, 0],
+            mixamorigRightUpLeg: [-1.04, -0.06, -0.08],
+            mixamorigRightLeg: [1.14, 0, 0],
+            mixamorigRightFoot: [-0.12, 0, 0],
+          }),
+        },
+        {
+          // Phase 4 (impactTime ≈ 0.85s): Driving finish toppling opponent cleanly to mat
+          time: 0.82,
+          hipsPos: [0.04, 0.84, 0.25],
+          bones: mergePose({
+            mixamorigHips: [0, 0.28, 0],
+            mixamorigSpine: [0.48, 0.28, 0.12],
+            mixamorigSpine1: [0.36, 0.22, 0.08],
+            mixamorigLeftArm: [0.18, -1.46, -0.26],
+            mixamorigLeftForeArm: [0, -0.52, 0],
+            mixamorigRightArm: [0.18, 1.46, 0.26],
+            mixamorigRightForeArm: [0, 0.52, 0],
+            mixamorigLeftUpLeg: [0.42, 0, 0.08],
+            mixamorigLeftLeg: [0.38, 0, 0],
+            mixamorigRightUpLeg: [-0.72, -0.06, -0.08],
+            mixamorigRightLeg: [1.06, 0, 0],
+            mixamorigRightFoot: [-0.34, 0, 0],
+          }),
+        },
+        {
+          time: 1.0,
+          hipsPos: [0.02, 0.89, 0.1],
+          bones: mergePose({
+            mixamorigSpine: [0.22, 0.1, 0],
+            mixamorigLeftUpLeg: [-0.46, 0.1, 0.06],
+            mixamorigLeftLeg: [0.78, 0, 0],
+            mixamorigLeftFoot: [-0.32, 0, 0],
+          }),
+        },
+        { time: 1.18, hipsPos: [0, 0.915, 0], bones: STANCE_BASE },
+      ],
+      { snapFeet: true },
+    ),
+  );
+
+  // 18d. Technique 11: Ichdan chil (Inner Thigh/Calf Reap, 1.06s)
+  // commitTime=0.26 (0.276s), impactTime=0.70 (0.742s)
+  const inner_reap = buildClipFromFrames(
+    'InnerReap',
+    1.06,
+    groundKeyframes(
+      [
+        { time: 0, hipsPos: [0, 0.89, 0.04], bones: STANCE_BASE },
+        {
+          // Quick lapel snap & inside weight shift onto right leg
+          time: 0.15,
+          hipsPos: [0.04, 0.885, 0.08],
+          bones: mergePose({
+            mixamorigHips: [0, -0.18, 0],
+            mixamorigSpine: [0.16, -0.14, 0.06],
+            mixamorigLeftArm: [0.22, -1.3, -0.22],
+            mixamorigRightArm: [0.24, 1.32, 0.18],
+            mixamorigRightUpLeg: [-0.5, -0.08, -0.08],
+            mixamorigRightLeg: [0.84, 0, 0],
+            mixamorigRightFoot: [-0.34, 0, 0],
+            mixamorigLeftUpLeg: [-0.56, 0.14, 0.06],
+            mixamorigLeftLeg: [0.96, 0, 0],
+          }),
+        },
+        {
+          // Inside hook entry (commitTime=0.28s): hooking opponent's inner knee/calf with left heel
+          time: 0.28,
+          hipsPos: [0.05, 0.88, 0.13],
+          bones: mergePose({
+            mixamorigHips: [0, -0.24, 0],
+            mixamorigSpine: [0.2, -0.18, 0.08],
+            mixamorigLeftUpLeg: [-0.96, 0.28, 0.16],
+            mixamorigLeftLeg: [0.68, 0, 0],
+            mixamorigLeftFoot: [-0.18, 0, 0.16],
+            mixamorigRightUpLeg: [-0.48, -0.04, -0.08],
+            mixamorigRightLeg: [0.8, 0, 0],
+            mixamorigRightFoot: [-0.32, 0, 0],
+            mixamorigLeftArm: [0.22, -1.34, -0.28],
+            mixamorigRightArm: [0.24, 1.36, 0.22],
+          }),
+        },
+        {
+          // Explosive inside-out reap sweeping opponent's support leg while driving chest in
+          time: 0.48,
+          hipsPos: [0.04, 0.875, 0.19],
+          bones: mergePose({
+            mixamorigHips: [0, 0.12, 0],
+            mixamorigSpine: [0.38, -0.26, -0.08],
+            mixamorigSpine1: [0.3, -0.2, -0.06],
+            mixamorigLeftUpLeg: [-0.62, -0.34, 0.46],
+            mixamorigLeftLeg: [0.28, 0, 0],
+            mixamorigRightUpLeg: [-0.56, 0, -0.08],
+            mixamorigRightLeg: [0.92, 0, 0],
+            mixamorigRightFoot: [-0.36, 0, 0],
+            mixamorigLeftArm: [0.24, -1.4, -0.38],
+            mixamorigRightArm: [0.24, 1.4, 0.34],
+          }),
+        },
+        {
+          // Follow-through reap finish at mat impact
+          time: 0.72,
+          hipsPos: [0.03, 0.875, 0.22],
+          bones: mergePose({
+            mixamorigHips: [0, 0.22, 0],
+            mixamorigSpine: [0.46, -0.3, -0.1],
+            mixamorigSpine1: [0.36, -0.24, 0],
+            mixamorigLeftUpLeg: [-0.48, -0.42, 0.56],
+            mixamorigLeftLeg: [0.24, 0, 0],
+            mixamorigRightUpLeg: [-0.6, 0, -0.08],
+            mixamorigRightLeg: [0.98, 0, 0],
+            mixamorigRightFoot: [-0.38, 0, 0],
+            mixamorigLeftArm: [0.24, -1.42, -0.44],
+            mixamorigRightArm: [0.24, 1.42, 0.42],
+          }),
+        },
+        {
+          time: 0.89,
+          hipsPos: [0.01, 0.895, 0.1],
+          bones: mergePose({
+            mixamorigSpine: [0.2, -0.12, 0],
+            mixamorigLeftUpLeg: [-0.44, 0.12, 0.12],
+            mixamorigLeftLeg: [0.76, 0, 0],
+          }),
+        },
+        { time: 1.06, hipsPos: [0, 0.915, 0], bones: STANCE_BASE },
+      ],
+      { snapFeet: true },
+    ),
+  );
+
+  // 18e. Technique 12: Belbog'dan siltab yiqitish (Two-Hand Belt Snap Slam, 1.28s)
+  // commitTime=0.28 (0.358s), impactTime=0.76 (0.973s)
+  const belt_snap_slam = buildClipFromFrames(
+    'BeltSnapSlam',
+    1.28,
+    groundKeyframes(
+      [
+        { time: 0, hipsPos: [0, 0.89, 0.04], bones: STANCE_BASE },
+        {
+          // Sharp two-hand belt snatch drawing opponent forward onto toes
+          time: 0.16,
+          hipsPos: [0, 0.85, 0.06],
+          bones: mergePose({
+            mixamorigHips: [0, 0.24, 0],
+            mixamorigSpine: [-0.08, 0.16, 0],
+            mixamorigSpine1: [-0.06, 0.12, 0],
+            mixamorigLeftArm: [0.18, -1.24, -0.3],
+            mixamorigLeftForeArm: [0, -1.36, 0],
+            mixamorigRightArm: [0.18, 1.24, 0.3],
+            mixamorigRightForeArm: [0, 1.36, 0],
+            mixamorigLeftUpLeg: [-0.62, 0.08, 0.08],
+            mixamorigLeftLeg: [1.04, 0, 0],
+            mixamorigLeftFoot: [-0.42, 0, 0],
+            mixamorigRightUpLeg: [-0.56, -0.08, -0.08],
+            mixamorigRightLeg: [0.94, 0, 0],
+            mixamorigRightFoot: [-0.38, 0, 0],
+          }),
+        },
+        {
+          // Explosive hoist-and-coil loading belt twist (commitTime=0.36s)
+          time: 0.36,
+          hipsPos: [0, 0.96, 0.07],
+          bones: mergePose({
+            mixamorigHips: [0, 0.68, 0],
+            mixamorigSpine: [-0.22, 0.28, -0.12],
+            mixamorigSpine1: [-0.2, 0.22, -0.08],
+            mixamorigHead: [-0.14, 0.12, 0],
+            mixamorigLeftArm: [0.42, -1.18, 0.1],
+            mixamorigLeftForeArm: [0, -1.34, 0],
+            mixamorigRightArm: [0.42, 1.18, -0.1],
+            mixamorigRightForeArm: [0, 1.34, 0],
+            mixamorigLeftUpLeg: [-0.22, 0.06, 0.08],
+            mixamorigLeftLeg: [0.38, 0, 0],
+            mixamorigLeftFoot: [-0.16, 0, 0],
+            mixamorigRightUpLeg: [-0.2, -0.06, -0.08],
+            mixamorigRightLeg: [0.34, 0, 0],
+            mixamorigRightFoot: [-0.14, 0, 0],
+          }),
+        },
+        {
+          // Violent rotational belt whip slamming defender hard sideways-down
+          time: 0.62,
+          hipsPos: [-0.03, 0.85, 0.11],
+          bones: mergePose({
+            mixamorigHips: [0, -0.88, 0],
+            mixamorigSpine: [0.4, -0.36, 0.24],
+            mixamorigSpine1: [0.32, -0.28, 0.16],
+            mixamorigLeftArm: [0.24, -1.36, -0.46],
+            mixamorigLeftForeArm: [0, -1.04, 0],
+            mixamorigRightArm: [0.26, 1.36, 0.34],
+            mixamorigRightForeArm: [0, 1.04, 0],
+            mixamorigLeftUpLeg: [-0.66, 0.08, 0.1],
+            mixamorigLeftLeg: [1.1, 0, 0],
+            mixamorigLeftFoot: [-0.44, 0, 0],
+            mixamorigRightUpLeg: [-0.54, -0.08, -0.1],
+            mixamorigRightLeg: [0.92, 0, 0],
+            mixamorigRightFoot: [-0.38, 0, 0],
+          }),
+        },
+        {
+          // Grounded slam follow-through finish (impactTime=0.97s)
+          time: 0.94,
+          hipsPos: [-0.03, 0.84, 0.13],
+          bones: mergePose({
+            mixamorigHips: [0, -1.36, 0],
+            mixamorigSpine: [0.48, -0.44, 0.28],
+            mixamorigSpine1: [0.38, -0.34, 0.2],
+            mixamorigLeftArm: [0.22, -1.38, -0.58],
+            mixamorigRightArm: [0.24, 1.38, 0.48],
+            mixamorigLeftUpLeg: [-0.68, 0.08, 0.1],
+            mixamorigLeftLeg: [1.14, 0, 0],
+            mixamorigLeftFoot: [-0.46, 0, 0],
+          }),
+        },
+        {
+          time: 1.12,
+          hipsPos: [0, 0.895, 0.06],
+          bones: mergePose({
+            mixamorigHips: [0, -0.62, 0],
+            mixamorigSpine: [0.22, -0.18, 0.1],
+          }),
+        },
+        { time: 1.28, hipsPos: [0, 0.915, 0], bones: STANCE_BASE },
+      ],
+      { snapFeet: true },
+    ),
+  );
+
   // Legacy 'usul' points to crisp hip throw
   const usul = hip_throw.clone();
   usul.name = 'Usul';
@@ -2430,6 +2837,10 @@ export function createKurashAnimationClips(): Record<KurashClipName, THREE.Anima
     side_throw,
     backward_takedown,
     balance_break,
+    ear_collar_throw,
+    kneel_takedown,
+    inner_reap,
+    belt_snap_slam,
     thrown,
     falling_forward,
     falling_backward,

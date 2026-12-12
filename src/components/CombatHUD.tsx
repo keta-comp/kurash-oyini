@@ -425,10 +425,10 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
         {/* Grappling Technique Selection Dock (appears ONLY during neutral clinch) */}
         {inNeutralGrapple && (
           <div className="absolute inset-x-0 bottom-1 flex justify-center px-28 sm:px-36 short:px-32 md:px-4">
-            <div className="pointer-events-auto touch-pan-y dark-panel panel-gold-edge rounded-xl p-1.5 sm:p-2.5 max-w-2xl w-full border-amber-400/65 max-h-[30vh] short:max-h-[112px] overflow-y-auto">
+            <div className="pointer-events-auto touch-pan-y dark-panel panel-gold-edge rounded-xl p-1.5 sm:p-2.5 max-w-2xl w-full border-amber-400/65 max-h-[32vh] short:max-h-[120px] overflow-y-auto">
               <div className="flex flex-wrap items-center justify-between gap-1 px-1 mb-1">
                 <span className="text-[10px] font-bold text-amber-300 uppercase tracking-wider">
-                  KURASH USULLARI (1–8)
+                  KURASH USULLARI (1–9, 0, -, =)
                 </span>
                 <span className="text-[10px] text-slate-300">
                   Muvozanat: <strong className={oppBalPct < 55 ? 'text-emerald-300' : 'text-amber-200'}>{oppActor.balance}%</strong>
@@ -439,6 +439,8 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
                   const canAfford = localActor.stamina >= t.staminaCost;
                   const favorable = oppActor.balance <= t.maxTargetBalance;
                   const isSelected = snapshot.selectedTechniqueId === t.id;
+                  const keyBadge =
+                    t.keyNum === 10 ? '0' : t.keyNum === 11 ? '-' : t.keyNum === 12 ? '=' : String(t.keyNum);
                   return (
                     <button
                       key={t.id}
@@ -458,7 +460,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
                       <div className="flex items-center justify-between gap-1">
                         <span className="flex items-center gap-1 text-[10px] sm:text-[11px] font-bold truncate">
                           <span className="inline-flex items-center justify-center w-3.5 h-3.5 sm:w-4 sm:h-4 rounded bg-amber-400/20 border border-amber-300/40 font-mono-num text-[9px] text-amber-200 shrink-0">
-                            {t.keyNum}
+                            {keyBadge}
                           </span>
                           <span className="truncate">{t.shortName}</span>
                         </span>
@@ -514,8 +516,8 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
         {/* Keyboard Quick Hint on Desktop Only */}
         <div className="hidden lg:block short:hidden text-[11px] font-mono-num text-slate-200/75 bg-slate-950/70 px-3.5 py-1.5 rounded-lg border border-white/10">
           {gameMode === 'local2p'
-            ? '1-O‘yinchi: WASD + F/G/H/R/Space + 1–8 · 2-O‘yinchi: ↑↓←→ + B/N/M/,/Enter · Esc Pauza'
-            : 'WASD Harakat · J Zarba · K Ushlash · L Tepish · U Usul (1–8) · Space Qochish · Esc Pauza'}
+            ? '1-O‘yinchi: WASD + F/G/H/R/Space + 1–9/0/-/= · 2-O‘yinchi: ↑↓←→ + B/N/M/,/Enter · Esc Pauza'
+            : 'WASD Harakat · J Zarba · K Ushlash · L Tepish · U Usul (1–9,0,-,=) · Space Qochish · Esc Pauza'}
         </div>
 
         {/* Right 5 Circular Kurash Action Buttons: 2-row PUBG/Free Fire thumb cluster on short landscape, 3-row classic cluster on tall viewports */}

@@ -479,7 +479,7 @@ export class KuresEngine {
       this.triggerPlayerAction(localSlot, 'qochish');
     }
 
-    // Number keys 1..8 select & execute the 8 wrestling techniques
+    // Number keys 1..9, 0, -, = select & execute the 12 wrestling techniques
     const numMap: Record<string, WrestlingTechniqueId> = {
       Digit1: 'yelkadan_oshirish',
       Digit2: 'belidan_oshirish',
@@ -489,6 +489,10 @@ export class KuresEngine {
       Digit6: 'yon_tomonga',
       Digit7: 'orqaga_yiqitish',
       Digit8: 'muvozanatdan_chiqarish',
+      Digit9: 'quloqdan_olish',
+      Digit0: 'tizzalab_yiqitish',
+      Minus: 'ichdan_chil',
+      Equal: 'belbogdan_siltash',
     };
     if (numMap[code]) {
       this.triggerWrestlingTechnique(localSlot, numMap[code]);
@@ -870,7 +874,11 @@ export class KuresEngine {
         this.inspectorAnim === 'lifting_throw' ||
         this.inspectorAnim === 'side_throw' ||
         this.inspectorAnim === 'backward_takedown' ||
-        this.inspectorAnim === 'balance_break';
+        this.inspectorAnim === 'balance_break' ||
+        this.inspectorAnim === 'ear_collar_throw' ||
+        this.inspectorAnim === 'kneel_takedown' ||
+        this.inspectorAnim === 'inner_reap' ||
+        this.inspectorAnim === 'belt_snap_slam';
       const showPaired =
         this.inspectorAnim === 'ushlash' ||
         this.inspectorAnim === 'grappling' ||
@@ -1570,7 +1578,11 @@ export class KuresEngine {
         this.inspectorAnim === 'lifting_throw' ||
         this.inspectorAnim === 'side_throw' ||
         this.inspectorAnim === 'backward_takedown' ||
-        this.inspectorAnim === 'balance_break';
+        this.inspectorAnim === 'balance_break' ||
+        this.inspectorAnim === 'ear_collar_throw' ||
+        this.inspectorAnim === 'kneel_takedown' ||
+        this.inspectorAnim === 'inner_reap' ||
+        this.inspectorAnim === 'belt_snap_slam';
       const showPaired =
         this.inspectorAnim === 'ushlash' ||
         this.inspectorAnim === 'grappling' ||
@@ -1587,7 +1599,9 @@ export class KuresEngine {
             : this.inspectorAnim === 'leg_trip' ||
                 this.inspectorAnim === 'foot_sweep' ||
                 this.inspectorAnim === 'lifting_throw' ||
-                this.inspectorAnim === 'backward_takedown'
+                this.inspectorAnim === 'backward_takedown' ||
+                this.inspectorAnim === 'kneel_takedown' ||
+                this.inspectorAnim === 'inner_reap'
               ? 'falling_backward'
               : 'falling_forward';
 
@@ -2035,6 +2049,29 @@ export class KuresEngine {
         pullLeft = 0.06;
         pullLift = 0.0;
         attStepEnd = 0.1;
+      } else if (tech.id === 'quloqdan_olish') {
+        pullDist = 0.25;
+        pullLeft = -0.08;
+        pullLift = 0.19;
+        attStepEnd = 0.12;
+      } else if (tech.id === 'tizzalab_yiqitish') {
+        pullDist = 0.4;
+        pullLeft = 0.04;
+        pullLift = 0.04;
+        attStepEnd = 0.54;
+        attSideEnd = -0.06;
+      } else if (tech.id === 'ichdan_chil') {
+        pullDist = 0.44;
+        pullLeft = -0.05;
+        pullLift = 0.02;
+        attStepEnd = 0.36;
+        attSideEnd = 0.08;
+      } else if (tech.id === 'belbogdan_siltash') {
+        pullDist = 0.34;
+        pullLeft = 0.0;
+        pullLift = 0.14;
+        attStepEnd = 0.16;
+        attSideEnd = -0.1;
       }
 
       const commitX = th.startAttackerX + fx * pullDist + lx * pullLeft;
@@ -2052,7 +2089,12 @@ export class KuresEngine {
         // Phase 1: Kuzushi — pull opponent snugly onto shoulder/hip/belt before committing
         const kuzU = Math.max(0, Math.min(1, prog / Math.max(0.05, tech.commitTime)));
         const kSmooth = kuzU * kuzU * (3 - 2 * kuzU);
-        const attPreStep = (tech.id === 'oyoqdan_chalish' ? 0.12 : 0.05) * kSmooth;
+        const attPreStep =
+          (tech.id === 'oyoqdan_chalish' || tech.id === 'ichdan_chil'
+            ? 0.12
+            : tech.id === 'tizzalab_yiqitish'
+              ? 0.16
+              : 0.05) * kSmooth;
         const [ax, az] = clampToMat(th.startAttackerX + fx * attPreStep, th.startAttackerZ + fz * attPreStep);
         attacker.x = ax;
         attacker.z = az;
@@ -2071,7 +2113,12 @@ export class KuresEngine {
         const u = Math.max(0, Math.min(1, (prog - tech.commitTime) / span));
         const smoothU = u * u * (3 - 2 * u);
 
-        const attPreStep = tech.id === 'oyoqdan_chalish' ? 0.12 : 0.05;
+        const attPreStep =
+          tech.id === 'oyoqdan_chalish' || tech.id === 'ichdan_chil'
+            ? 0.12
+            : tech.id === 'tizzalab_yiqitish'
+              ? 0.16
+              : 0.05;
         const attFollow = Math.sin(u * Math.PI * 0.5);
         const [ax, az] = clampToMat(
           th.startAttackerX + fx * THREE.MathUtils.lerp(attPreStep, attStepEnd, attFollow) + lx * (attSideEnd * attFollow),
@@ -2088,42 +2135,52 @@ export class KuresEngine {
         let curZ = endZ;
         let curY = 0;
 
-        if (tech.id === 'kotarib_uloqtirish') {
-          // Two-stage belt lift: (1) tight waist hoist -> (2) 100-deg whip & slam to side mat
-          const hoistSplit = 0.44;
+        if (tech.id === 'kotarib_uloqtirish' || tech.id === 'belbogdan_siltash') {
+          // Two-stage belt hoist & rotational slam (right side for Ko'tarib, sharp left snap for Siltab)
+          const hoistSplit = tech.id === 'belbogdan_siltash' ? 0.38 : 0.44;
+          const sideSign = tech.id === 'belbogdan_siltash' ? -1 : 1;
           if (u < hoistSplit) {
             const hU = u / hoistSplit;
             const hEase = Math.sin(hU * Math.PI * 0.5);
-            const curF = THREE.MathUtils.lerp(pullDist, 0.44, hEase);
-            const curL = THREE.MathUtils.lerp(pullLeft, 0.14, hEase);
+            const curF = THREE.MathUtils.lerp(pullDist, 0.42, hEase);
+            const curL = THREE.MathUtils.lerp(pullLeft, 0.12 * sideSign, hEase);
             curX = th.startAttackerX + fx * curF + lx * curL;
             curZ = th.startAttackerZ + fz * curF + lz * curL;
             curY = THREE.MathUtils.lerp(pullLift, tech.peakHeight, hEase);
-            yawSpinOffset = 0.22 * hEase;
+            yawSpinOffset = 0.24 * sideSign * hEase;
           } else {
             const sU = (u - hoistSplit) / (1 - hoistSplit);
             const sEase = sU * sU * (3 - 2 * sU);
-            const apexX = th.startAttackerX + fx * 0.44 + lx * 0.14;
-            const apexZ = th.startAttackerZ + fz * 0.44 + lz * 0.14;
-            curX = THREE.MathUtils.lerp(apexX, endX, sEase) + (fx * 0.16 + lx * 0.14) * Math.sin(sU * Math.PI);
-            curZ = THREE.MathUtils.lerp(apexZ, endZ, sEase) + (fz * 0.16 + lz * 0.14) * Math.sin(sU * Math.PI);
+            const apexX = th.startAttackerX + fx * 0.42 + lx * (0.12 * sideSign);
+            const apexZ = th.startAttackerZ + fz * 0.42 + lz * (0.12 * sideSign);
+            curX = THREE.MathUtils.lerp(apexX, endX, sEase) + (fx * 0.16 + lx * (0.16 * sideSign)) * Math.sin(sU * Math.PI);
+            curZ = THREE.MathUtils.lerp(apexZ, endZ, sEase) + (fz * 0.16 + lz * (0.16 * sideSign)) * Math.sin(sU * Math.PI);
             curY = tech.peakHeight * Math.cos(sU * Math.PI * 0.5);
-            yawSpinOffset = 0.22 + 0.78 * sEase;
+            yawSpinOffset = (0.24 + 0.82 * sEase) * sideSign;
           }
-        } else if (tech.id === 'yelkadan_oshirish' || tech.id === 'belidan_oshirish' || tech.id === 'yon_tomonga') {
+        } else if (
+          tech.id === 'yelkadan_oshirish' ||
+          tech.id === 'belidan_oshirish' ||
+          tech.id === 'yon_tomonga' ||
+          tech.id === 'quloqdan_olish'
+        ) {
           // Centered quadratic Bezier arc cleanly OVER Attacker's bent back/shoulder/hip
           const ctrlX =
             tech.id === 'yelkadan_oshirish'
               ? th.startAttackerX - fx * 0.06 - lx * 0.08
-              : tech.id === 'belidan_oshirish'
-                ? th.startAttackerX - fx * 0.04 - lx * 0.16
-                : th.startAttackerX + fx * 0.38 + lx * 0.36;
+              : tech.id === 'quloqdan_olish'
+                ? th.startAttackerX - fx * 0.04 + lx * 0.16
+                : tech.id === 'belidan_oshirish'
+                  ? th.startAttackerX - fx * 0.04 - lx * 0.16
+                  : th.startAttackerX + fx * 0.38 + lx * 0.36;
           const ctrlZ =
             tech.id === 'yelkadan_oshirish'
               ? th.startAttackerZ - fz * 0.06 - lz * 0.08
-              : tech.id === 'belidan_oshirish'
-                ? th.startAttackerZ - fz * 0.04 - lz * 0.16
-                : th.startAttackerZ + fz * 0.38 + lz * 0.36;
+              : tech.id === 'quloqdan_olish'
+                ? th.startAttackerZ - fz * 0.04 + lz * 0.16
+                : tech.id === 'belidan_oshirish'
+                  ? th.startAttackerZ - fz * 0.04 - lz * 0.16
+                  : th.startAttackerZ + fz * 0.38 + lz * 0.36;
           const omt = 1 - smoothU;
           curX = omt * omt * commitX + 2 * omt * smoothU * ctrlX + smoothU * smoothU * endX;
           curZ = omt * omt * commitZ + 2 * omt * smoothU * ctrlZ + smoothU * smoothU * endZ;
@@ -2131,12 +2188,19 @@ export class KuresEngine {
           yawSpinOffset =
             tech.id === 'yelkadan_oshirish'
               ? 0.14 * smoothU
-              : tech.id === 'belidan_oshirish'
-                ? -0.26 * smoothU
-                : -0.68 * smoothU;
+              : tech.id === 'quloqdan_olish'
+                ? 0.34 * smoothU
+                : tech.id === 'belidan_oshirish'
+                  ? -0.26 * smoothU
+                  : -0.68 * smoothU;
         } else {
-          // Leg trip / Foot sweep / Backward takedown forward drive
-          const sweepBow = tech.id === 'oyoqni_supurish' ? Math.sin(u * Math.PI) * 0.12 : 0;
+          // Leg trip / Foot sweep / Backward takedown / Kneel takedown / Inner reap forward drive
+          const sweepBow =
+            tech.id === 'oyoqni_supurish'
+              ? Math.sin(u * Math.PI) * 0.12
+              : tech.id === 'ichdan_chil'
+                ? Math.sin(u * Math.PI) * 0.14
+                : 0;
           curX = THREE.MathUtils.lerp(commitX, endX, smoothU) + lx * sweepBow;
           curZ = THREE.MathUtils.lerp(commitZ, endZ, smoothU) + lz * sweepBow;
           curY = THREE.MathUtils.lerp(pullLift, 0, smoothU) + Math.sin(u * Math.PI) * tech.peakHeight;
@@ -2144,6 +2208,10 @@ export class KuresEngine {
             yawSpinOffset = 0.55 * smoothU;
           } else if (tech.id === 'oyoqdan_chalish') {
             yawSpinOffset = -0.18 * smoothU;
+          } else if (tech.id === 'ichdan_chil') {
+            yawSpinOffset = 0.24 * smoothU;
+          } else if (tech.id === 'tizzalab_yiqitish') {
+            yawSpinOffset = -0.24 * smoothU;
           }
         }
 
@@ -2336,7 +2404,15 @@ export class KuresEngine {
         pool[0];
     } else if (target.balance <= 55) {
       const heavy = pool.filter((t) =>
-        ['yelkadan_oshirish', 'belidan_oshirish', 'kotarib_uloqtirish', 'yon_tomonga'].includes(t.id),
+        [
+          'yelkadan_oshirish',
+          'belidan_oshirish',
+          'kotarib_uloqtirish',
+          'yon_tomonga',
+          'quloqdan_olish',
+          'tizzalab_yiqitish',
+          'belbogdan_siltash',
+        ].includes(t.id),
       );
       picked = heavy.length > 0 ? heavy[Math.floor(Math.random() * heavy.length)] : pool[0];
     } else {

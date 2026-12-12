@@ -190,6 +190,10 @@ export function createWrestlerRig(
       case 'lifting_throw':
       case 'side_throw':
       case 'backward_takedown':
+      case 'ear_collar_throw':
+      case 'kneel_takedown':
+      case 'inner_reap':
+      case 'belt_snap_slam':
       case 'usul':
       case 'falling_forward':
       case 'falling_backward':
