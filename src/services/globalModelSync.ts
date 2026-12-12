@@ -1,4 +1,12 @@
-import { Bytes, doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
+import {
+  Bytes,
+  doc,
+  getDoc,
+  getDocFromServer,
+  onSnapshot,
+  serverTimestamp,
+  setDoc,
+} from 'firebase/firestore';
 import { auth, db, getGuestPlayerId, handleFirestoreError, OperationType } from '../firebase';
 import {
   getCustomGLBCharacter,
@@ -25,21 +33,35 @@ export interface GlobalCloudModelMeta {
   uploaderName: string;
 }
 
+function isOfflineFirestoreError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err ?? '').toLowerCase();
+  const code = (err as { code?: string } | null)?.code ?? '';
+  return (
+    code === 'unavailable' ||
+    msg.includes('client is offline') ||
+    msg.includes('failed to get document because the client is offline') ||
+    msg.includes('unavailable')
+  );
+}
+
 export async function fetchGlobalModelMeta(): Promise<GlobalCloudModelMeta | null> {
-  const path = `${GLOBAL_ASSET_COLLECTION}/${GLOBAL_ASSET_DOC}`;
+  const metaRef = doc(db, GLOBAL_ASSET_COLLECTION, GLOBAL_ASSET_DOC);
+  let snap;
   try {
-    const snap = await getDoc(doc(db, GLOBAL_ASSET_COLLECTION, GLOBAL_ASSET_DOC));
-    if (!snap.exists()) return null;
-    const data = snap.data() as Partial<GlobalCloudModelMeta>;
-    if (!data.version || data.version < 1) return null;
-    if (data.sourceType === 'file' && (!data.totalChunks || data.totalChunks < 1)) return null;
-    return data as GlobalCloudModelMeta;
+    snap = await getDocFromServer(metaRef);
   } catch (err) {
-    // Allow graceful offline fallback on read if user is offline; log structured info
-    console.warn('Global cloud GLB check skipped:', err);
-    void path;
-    return null;
+    if (isOfflineFirestoreError(err)) {
+      snap = await getDoc(metaRef);
+    } else {
+      throw err;
+    }
   }
+
+  if (!snap.exists()) return null;
+  const data = snap.data() as Partial<GlobalCloudModelMeta>;
+  if (!data.version || data.version < 1) return null;
+  if (data.sourceType === 'file' && (!data.totalChunks || data.totalChunks < 1)) return null;
+  return data as GlobalCloudModelMeta;
 }
 
 export function subscribeGlobalModelMeta(
@@ -62,9 +84,66 @@ export function subscribeGlobalModelMeta(
 }
 
 let inFlightSyncPromise: Promise<GlobalCloudModelMeta | null> | null = null;
+const activeProgressCallbacks = new Set<(pct: number) => void>();
 
-export async function syncGlobalModelFromCloud(): Promise<GlobalCloudModelMeta | null> {
-  if (inFlightSyncPromise) return inFlightSyncPromise;
+function notifyProgress(pct: number): void {
+  activeProgressCallbacks.forEach((cb) => {
+    try {
+      cb(pct);
+    } catch {
+      // Ignore UI listener error
+    }
+  });
+}
+
+async function fetchChunkWithRetry(index: number, maxAttempts = 3): Promise<Uint8Array> {
+  const chunkRef = doc(
+    db,
+    GLOBAL_ASSET_COLLECTION,
+    GLOBAL_ASSET_DOC,
+    'chunks',
+    String(index),
+  );
+
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      const snap = attempt === 0 ? await getDoc(chunkRef) : await getDocFromServer(chunkRef);
+      if (!snap.exists()) {
+        throw new Error(`Missing cloud GLB chunk ${index}`);
+      }
+      const chunkData = snap.data() as { data?: Bytes; version?: number };
+      if (!chunkData.data) {
+        throw new Error(`Invalid cloud GLB chunk ${index}`);
+      }
+      return chunkData.data.toUint8Array();
+    } catch (err) {
+      lastErr = err;
+      if (attempt + 1 < maxAttempts) {
+        await new Promise((res) => window.setTimeout(res, 350 * (attempt + 1)));
+      }
+    }
+  }
+  throw lastErr ?? new Error(`Failed to fetch chunk ${index}`);
+}
+
+export async function syncGlobalModelFromCloud(options?: {
+  onProgress?: (pct: number) => void;
+}): Promise<GlobalCloudModelMeta | null> {
+  if (options?.onProgress) {
+    activeProgressCallbacks.add(options.onProgress);
+  }
+
+  if (inFlightSyncPromise) {
+    try {
+      return await inFlightSyncPromise;
+    } finally {
+      if (options?.onProgress) {
+        activeProgressCallbacks.delete(options.onProgress);
+      }
+    }
+  }
+
   inFlightSyncPromise = (async () => {
     const meta = await fetchGlobalModelMeta();
     if (!meta) return null;
@@ -72,14 +151,24 @@ export async function syncGlobalModelFromCloud(): Promise<GlobalCloudModelMeta |
     const localRecord = await getPersistedGLB(GLOBAL_GLB_KEY);
     const alreadyLoaded = Boolean(getCustomGLBCharacter(GLOBAL_GLB_KEY));
     if (localRecord?.cloudVersion === meta.version) {
-      if (alreadyLoaded) return meta;
-      if (localRecord.sourceType === 'file' && localRecord.buffer) {
-        await importGLBCharacterBuffer(GLOBAL_GLB_KEY, localRecord.buffer.slice(0), localRecord.name);
+      if (alreadyLoaded) {
+        notifyProgress(100);
         return meta;
+      }
+      if (localRecord.sourceType === 'file' && localRecord.buffer) {
+        try {
+          notifyProgress(85);
+          await importGLBCharacterBuffer(GLOBAL_GLB_KEY, localRecord.buffer.slice(0), localRecord.name);
+          notifyProgress(100);
+          return meta;
+        } catch {
+          // Corrupted local cache; re-download from Firestore
+        }
       }
     }
 
     if (meta.sourceType === 'url' && meta.url) {
+      notifyProgress(35);
       const template = await loadGLBCharacterFromUrl(GLOBAL_GLB_KEY, meta.url);
       await savePersistedGLB({
         slotKey: GLOBAL_GLB_KEY,
@@ -89,70 +178,65 @@ export async function syncGlobalModelFromCloud(): Promise<GlobalCloudModelMeta |
         cloudVersion: meta.version,
         updatedAt: Date.now(),
       });
+      notifyProgress(100);
       return meta;
     }
 
-  if (meta.sourceType === 'file' && meta.totalChunks > 0 && meta.totalChunks <= MAX_CHUNKS) {
-    const chunkParts: Uint8Array[] = new Array(meta.totalChunks);
-    const batchSize = 4;
+    if (meta.sourceType === 'file' && meta.totalChunks > 0 && meta.totalChunks <= MAX_CHUNKS) {
+      notifyProgress(5);
+      const chunkParts: Uint8Array[] = new Array(meta.totalChunks);
+      const batchSize = 6;
+      let loadedChunks = 0;
 
-    for (let start = 0; start < meta.totalChunks; start += batchSize) {
-      const end = Math.min(meta.totalChunks, start + batchSize);
-      const batchPromises: Array<Promise<void>> = [];
+      for (let start = 0; start < meta.totalChunks; start += batchSize) {
+        const end = Math.min(meta.totalChunks, start + batchSize);
+        const batchPromises: Array<Promise<void>> = [];
 
-      for (let i = start; i < end; i++) {
-        batchPromises.push(
-          (async () => {
-            const chunkRef = doc(
-              db,
-              GLOBAL_ASSET_COLLECTION,
-              GLOBAL_ASSET_DOC,
-              'chunks',
-              String(i),
-            );
-            const snap = await getDoc(chunkRef);
-            if (!snap.exists()) {
-              throw new Error(`Missing cloud GLB chunk ${i}`);
-            }
-            const chunkData = snap.data() as { data?: Bytes; version?: number };
-            if (!chunkData.data) {
-              throw new Error(`Invalid cloud GLB chunk ${i}`);
-            }
-            chunkParts[i] = chunkData.data.toUint8Array();
-          })(),
-        );
+        for (let i = start; i < end; i++) {
+          batchPromises.push(
+            (async () => {
+              chunkParts[i] = await fetchChunkWithRetry(i, 3);
+              loadedChunks += 1;
+              notifyProgress(5 + Math.round((loadedChunks / meta.totalChunks) * 88));
+            })(),
+          );
+        }
+        await Promise.all(batchPromises);
       }
-      await Promise.all(batchPromises);
+
+      const totalLen = chunkParts.reduce((sum, part) => sum + part.byteLength, 0);
+      const combined = new Uint8Array(totalLen);
+      let offset = 0;
+      for (const part of chunkParts) {
+        combined.set(part, offset);
+        offset += part.byteLength;
+      }
+
+      notifyProgress(95);
+      const buffer = combined.buffer;
+      const template = await importGLBCharacterBuffer(GLOBAL_GLB_KEY, buffer.slice(0), meta.name);
+      await savePersistedGLB({
+        slotKey: GLOBAL_GLB_KEY,
+        name: template.name,
+        sourceType: 'file',
+        buffer,
+        cloudVersion: meta.version,
+        updatedAt: Date.now(),
+      });
+      notifyProgress(100);
+      return meta;
     }
 
-    const totalLen = chunkParts.reduce((sum, part) => sum + part.byteLength, 0);
-    const combined = new Uint8Array(totalLen);
-    let offset = 0;
-    for (const part of chunkParts) {
-      combined.set(part, offset);
-      offset += part.byteLength;
-    }
-
-    const buffer = combined.buffer;
-    const template = await importGLBCharacterBuffer(GLOBAL_GLB_KEY, buffer.slice(0), meta.name);
-    await savePersistedGLB({
-      slotKey: GLOBAL_GLB_KEY,
-      name: template.name,
-      sourceType: 'file',
-      buffer,
-      cloudVersion: meta.version,
-      updatedAt: Date.now(),
-    });
-    return meta;
-  }
-
-  return null;
+    return null;
   })();
 
   try {
     return await inFlightSyncPromise;
   } finally {
     inFlightSyncPromise = null;
+    if (options?.onProgress) {
+      activeProgressCallbacks.delete(options.onProgress);
+    }
   }
 }
 
@@ -180,7 +264,7 @@ export async function publishGlobalGLBToCloud(params: {
   let currentVersion = 0;
   let docExists = false;
   try {
-    const existingSnap = await getDoc(metaRef);
+    const existingSnap = await getDocFromServer(metaRef).catch(() => getDoc(metaRef));
     if (existingSnap.exists()) {
       docExists = true;
       const prev = existingSnap.data() as { version?: number };

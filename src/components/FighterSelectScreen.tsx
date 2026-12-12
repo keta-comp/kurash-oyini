@@ -26,6 +26,7 @@ interface FighterSelectScreenProps {
   onImportGLB: (fighterId: string, applyAll: boolean, file: File) => Promise<void>;
   onImportGLBUrl: (fighterId: string, applyAll: boolean, url: string) => Promise<void>;
   onPublishGlobalCloud?: () => Promise<void>;
+  onApplyAllGlb?: (fighterId: string) => Promise<void>;
   onResetGLB: (fighterId: string, clearGlobal: boolean) => void;
   onExportGLB: () => void;
   onSelectFighter: (slot: 1 | 2, id: string) => void;
@@ -78,6 +79,7 @@ export const FighterSelectScreen: React.FC<FighterSelectScreenProps> = ({
   onImportGLB,
   onImportGLBUrl,
   onPublishGlobalCloud,
+  onApplyAllGlb,
   onResetGLB,
   onExportGLB,
   onSelectFighter,

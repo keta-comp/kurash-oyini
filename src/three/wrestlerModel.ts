@@ -26,6 +26,16 @@ const LOOPING_CLIPS = new Set<KurashClipName>([
   'defeat',
 ]);
 
+let allowProceduralFallback = false;
+
+export function setProceduralFallbackAllowed(allowed: boolean): void {
+  allowProceduralFallback = allowed;
+}
+
+export function isProceduralFallbackAllowed(): boolean {
+  return allowProceduralFallback;
+}
+
 export interface WrestlerRig {
   root: THREE.Group;
   modelGroup: THREE.Group;
@@ -33,6 +43,7 @@ export interface WrestlerRig {
   mixer: THREE.AnimationMixer;
   clips: Record<KurashClipName, THREE.AnimationClip>;
   isCustomGLB: boolean;
+  isPlaceholder?: boolean;
   playAction: (
     action: WrestlerActionKey,
     opts?: { forceRestart?: boolean; speedScale?: number; fadeDuration?: number },
@@ -82,6 +93,39 @@ export function createWrestlerRig(
     getCustomGLBCharacter(fighter.id) ??
     (slot ? getCustomGLBCharacter(`slot_${slot}`) : null) ??
     getCustomGLBCharacter(GLOBAL_GLB_KEY);
+
+  // Do NOT show the old procedural wrestler while waiting for the global GLB to sync from cloud
+  if (!customTemplate && !allowProceduralFallback) {
+    const emptyGroup = new THREE.Group();
+    shadowMesh.visible = false;
+    root.add(emptyGroup);
+    const mixer = new THREE.AnimationMixer(emptyGroup);
+    const emptyClips = {} as Record<KurashClipName, THREE.AnimationClip>;
+    return {
+      root,
+      modelGroup: emptyGroup,
+      shadowMesh,
+      mixer,
+      clips: emptyClips,
+      isCustomGLB: false,
+      isPlaceholder: true,
+      playAction: () => {},
+      update: () => {
+        shadowMesh.visible = false;
+      },
+      setColors: () => {},
+      setHitFlash: () => {},
+      setWireframe: () => {},
+      exportGLB: () => {},
+      dispose: () => {
+        mixer.stopAllAction();
+        mixer.uncacheRoot(emptyGroup);
+        shadowGeo.dispose();
+        shadowMat.dispose();
+        shadowTex.dispose();
+      },
+    };
+  }
 
   let modelGroup: THREE.Group;
   let clips: Record<KurashClipName, THREE.AnimationClip>;

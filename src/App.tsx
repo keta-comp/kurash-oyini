@@ -28,12 +28,14 @@ import {
 import { OnlineMatchSession, OnlineTransportMode } from './services/onlineMatch';
 import {
   clearCustomGLBCharacter,
+  getCustomGLBCharacter,
   GLOBAL_GLB_KEY,
   hydratePersistedCustomGLBs,
   importGLBCharacterBuffer,
   loadGLBCharacterFromUrl,
 } from './three/characterPipeline';
 import { KuresEngine } from './three/combatEngine';
+import { setProceduralFallbackAllowed } from './three/wrestlerModel';
 import {
   ArenaId,
   CombatActionType,
@@ -342,6 +344,7 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     let appliedCloudVersion = 0;
+    let retryTimerId: number | null = null;
 
     const refreshEngineModels = () => {
       const engine = engineRef.current;
@@ -358,12 +361,122 @@ export default function App() {
       }
     };
 
+    const promoteLocalToGlobalIfNeeded = async () => {
+      if (getCustomGLBCharacter(GLOBAL_GLB_KEY)) return;
+      const allRecs = await loadAllPersistedGLBs();
+      const firstRec = allRecs.find((r) => Boolean(r.buffer || r.url));
+      if (!firstRec) return;
+      try {
+        if (firstRec.sourceType === 'file' && firstRec.buffer) {
+          await importGLBCharacterBuffer(GLOBAL_GLB_KEY, firstRec.buffer.slice(0), firstRec.name);
+        } else if (firstRec.sourceType === 'url' && firstRec.url) {
+          await loadGLBCharacterFromUrl(GLOBAL_GLB_KEY, firstRec.url);
+        }
+        await savePersistedGLB({
+          slotKey: GLOBAL_GLB_KEY,
+          name: firstRec.name,
+          sourceType: firstRec.sourceType,
+          buffer: firstRec.buffer,
+          url: firstRec.url,
+          updatedAt: Date.now(),
+        });
+      } catch {
+        // Ignore promotion error
+      }
+    };
+
+    const runCloudSync = async (attempt = 0): Promise<void> => {
+      if (cancelled) return;
+      const hasLocalGlobal = Boolean(getCustomGLBCharacter(GLOBAL_GLB_KEY));
+      if (!hasLocalGlobal) {
+        setCloudProgress((prev) => prev ?? 2);
+        setCloudStatus('3D polvon yuklanmoqda...');
+      }
+
+      try {
+        const cloudMeta = await syncGlobalModelFromCloud({
+          onProgress: (pct) => {
+            if (!cancelled && !getCustomGLBCharacter(GLOBAL_GLB_KEY)) {
+              setCloudProgress(pct);
+            }
+          },
+        });
+        if (cancelled) return;
+
+        if (cloudMeta) {
+          appliedCloudVersion = cloudMeta.version;
+          setCloudProgress(null);
+          setCloudStatus(`Umumiy 3D model faol: ${cloudMeta.name}`);
+          setGlbVersion((v) => v + 1);
+          refreshEngineModels();
+          return;
+        }
+
+        // Server explicitly confirmed no global GLB exists yet: auto-publish local GLB if present,
+        // otherwise allow procedural fallback so app remains playable.
+        const globalRec = await getPersistedGLB(GLOBAL_GLB_KEY);
+        const fallbackRec = globalRec ?? (await loadAllPersistedGLBs())[0] ?? null;
+        if (fallbackRec && (fallbackRec.buffer || fallbackRec.url)) {
+          await promoteLocalToGlobalIfNeeded();
+          setCloudProgress(0);
+          setCloudStatus('3D polvon barcha qurilmalarga ulashilmoqda...');
+          const meta = await publishGlobalGLBToCloud({
+            name: fallbackRec.name,
+            sourceType: fallbackRec.sourceType,
+            buffer: fallbackRec.buffer,
+            url: fallbackRec.url,
+            uploaderName: saveRef.current.playerName,
+            onProgress: (pct) => {
+              if (!cancelled) setCloudProgress(pct);
+            },
+          });
+          if (!cancelled) {
+            appliedCloudVersion = meta.version;
+            setCloudProgress(null);
+            setCloudStatus(`Barcha telefonlarga o‘rnatildi: ${meta.name}`);
+            setGlbVersion((v) => v + 1);
+            refreshEngineModels();
+          }
+          return;
+        }
+
+        setCloudProgress(null);
+        setProceduralFallbackAllowed(true);
+        refreshEngineModels();
+      } catch {
+        if (cancelled) return;
+        const retryDelays = [1500, 3000, 5000, 8000];
+        if (attempt < retryDelays.length) {
+          const delay = retryDelays[attempt];
+          if (!getCustomGLBCharacter(GLOBAL_GLB_KEY)) {
+            setCloudStatus('3D polvon qayta yuklanmoqda...');
+          }
+          retryTimerId = window.setTimeout(() => {
+            void runCloudSync(attempt + 1);
+          }, delay);
+        } else {
+          setCloudProgress(null);
+          if (!getCustomGLBCharacter(GLOBAL_GLB_KEY)) {
+            setProceduralFallbackAllowed(true);
+            refreshEngineModels();
+          }
+        }
+      }
+    };
+
     const unsubGlobalMeta = subscribeGlobalModelMeta((meta) => {
       if (cancelled || meta.version <= appliedCloudVersion) return;
-      void syncGlobalModelFromCloud()
+      void syncGlobalModelFromCloud({
+        onProgress: (pct) => {
+          if (!cancelled && !getCustomGLBCharacter(GLOBAL_GLB_KEY)) {
+            setCloudProgress(pct);
+          }
+        },
+      })
         .then((synced) => {
           if (!cancelled && synced) {
             appliedCloudVersion = synced.version;
+            setCloudProgress(null);
             setCloudStatus(`Umumiy 3D model faol: ${synced.name}`);
             setGlbVersion((v) => v + 1);
             refreshEngineModels();
@@ -372,10 +485,18 @@ export default function App() {
         .catch(() => {});
     });
 
+    const handleOnline = () => {
+      if (!cancelled && !getCustomGLBCharacter(GLOBAL_GLB_KEY)) {
+        void runCloudSync(0);
+      }
+    };
+    window.addEventListener('online', handleOnline);
+
     (async () => {
       try {
         const localCount = await hydratePersistedCustomGLBs();
         if (!cancelled && localCount > 0) {
+          await promoteLocalToGlobalIfNeeded();
           setGlbVersion((v) => v + 1);
           refreshEngineModels();
         }
@@ -383,53 +504,13 @@ export default function App() {
         // Ignore IndexedDB hiccup
       }
 
-      try {
-        const cloudMeta = await syncGlobalModelFromCloud();
-        if (!cancelled && cloudMeta) {
-          appliedCloudVersion = cloudMeta.version;
-          setCloudStatus(`Umumiy 3D model faol: ${cloudMeta.name}`);
-          setGlbVersion((v) => v + 1);
-          refreshEngineModels();
-        } else if (!cancelled && !cloudMeta) {
-          // If this device already has a locally uploaded GLB in IndexedDB and cloud is still empty,
-          // automatically publish it globally so every phone and computer receives the same characters!
-          const globalRec = await getPersistedGLB(GLOBAL_GLB_KEY);
-          const fallbackRec = globalRec ?? (await loadAllPersistedGLBs())[0] ?? null;
-          if (fallbackRec && (fallbackRec.buffer || fallbackRec.url)) {
-            if (fallbackRec.slotKey !== GLOBAL_GLB_KEY && fallbackRec.buffer) {
-              await importGLBCharacterBuffer(
-                GLOBAL_GLB_KEY,
-                fallbackRec.buffer.slice(0),
-                fallbackRec.name,
-              ).catch(() => {});
-            }
-            setCloudProgress(0);
-            setCloudStatus('3D polvon barcha qurilmalarga ulashilmoqda...');
-            const meta = await publishGlobalGLBToCloud({
-              name: fallbackRec.name,
-              sourceType: fallbackRec.sourceType,
-              buffer: fallbackRec.buffer,
-              url: fallbackRec.url,
-              uploaderName: saveRef.current.playerName,
-              onProgress: (pct) => {
-                if (!cancelled) setCloudProgress(pct);
-              },
-            });
-            if (!cancelled) {
-              appliedCloudVersion = meta.version;
-              setCloudProgress(null);
-              setCloudStatus(`Barcha telefonlarga o‘rnatildi: ${meta.name}`);
-              setGlbVersion((v) => v + 1);
-              refreshEngineModels();
-            }
-          }
-        }
-      } catch {
-        if (!cancelled) setCloudProgress(null);
-      }
+      await runCloudSync(0);
     })();
+
     return () => {
       cancelled = true;
+      if (retryTimerId !== null) window.clearTimeout(retryTimerId);
+      window.removeEventListener('online', handleOnline);
       unsubGlobalMeta();
     };
   }, []);
@@ -643,13 +724,13 @@ export default function App() {
       <LandscapeGate />
 
       {cloudProgress !== null && (
-        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-4 py-2 rounded-xl bg-slate-950/90 border border-sky-400/50 shadow-lg flex flex-col gap-1 min-w-[230px]">
-          <div className="text-[11px] font-bold text-sky-200 text-center">
-            {cloudStatus || '3D polvon umumiy o‘rnatilmoqda...'} ({cloudProgress}%)
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-4 py-2 rounded-xl bg-slate-950/92 border border-amber-400/55 shadow-lg flex flex-col gap-1 min-w-[230px]">
+          <div className="text-[11px] font-bold text-amber-200 text-center">
+            {cloudStatus || '3D polvon yuklanmoqda...'} ({cloudProgress}%)
           </div>
           <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
             <div
-              className="h-full bg-sky-400 transition-all duration-150"
+              className="h-full bg-amber-400 transition-all duration-150"
               style={{ width: `${cloudProgress}%` }}
             />
           </div>
@@ -891,6 +972,30 @@ export default function App() {
             }
           }}
           onPublishGlobalCloud={handlePublishSavedGlobalToCloud}
+          onApplyAllGlb={async (fighterId) => {
+            const fighterRec = await getPersistedGLB(fighterId);
+            if (!fighterRec) return;
+            if (fighterRec.sourceType === 'file' && fighterRec.buffer) {
+              await importGLBCharacterBuffer(
+                GLOBAL_GLB_KEY,
+                fighterRec.buffer.slice(0),
+                fighterRec.name,
+              );
+            } else if (fighterRec.sourceType === 'url' && fighterRec.url) {
+              await loadGLBCharacterFromUrl(GLOBAL_GLB_KEY, fighterRec.url);
+            }
+            await savePersistedGLB({
+              slotKey: GLOBAL_GLB_KEY,
+              name: fighterRec.name,
+              sourceType: fighterRec.sourceType,
+              buffer: fighterRec.buffer,
+              url: fighterRec.url,
+              updatedAt: Date.now(),
+            });
+            setGlbVersion((v) => v + 1);
+            engineRef.current?.setShowcaseFighters(fighterId, p2FighterId, save.equippedOutfitId);
+            await handlePublishSavedGlobalToCloud();
+          }}
           onResetGLB={(fighterId, clearGlobal) => {
             clearCustomGLBCharacter(fighterId);
             void deletePersistedGLB(fighterId);
