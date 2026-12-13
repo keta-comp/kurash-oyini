@@ -46,6 +46,8 @@ const ANIM_MODES: Array<{ id: CombatActionType | 'hero'; label: string }> = [
   { id: 'idle', label: 'Tayyor turish' },
   { id: 'move', label: 'Yurish' },
   { id: 'run', label: 'Yugurish' },
+  { id: 'zarba', label: 'Siltash (Tortish)' },
+  { id: 'tepish', label: 'Chalish (Oyoq ilish)' },
   { id: 'grappling', label: 'Ushlash' },
   { id: 'shoulder_throw', label: '1. Yelkadan' },
   { id: 'hip_throw', label: '2. Belidan' },

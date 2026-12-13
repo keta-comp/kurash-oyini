@@ -171,7 +171,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       <div className="relative z-20 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-8 pb-[max(0.55rem,env(safe-area-inset-bottom))] flex items-center justify-center sm:justify-between gap-4 text-[11px] sm:text-xs short:text-[10px] text-slate-300/75">
         <span className="whitespace-nowrap tracking-wide">3D Milliy Kurash Chempionati</span>
         <span className="hidden lg:inline short:hidden font-mono-num whitespace-nowrap text-slate-400">
-          WASD / ↑↓←→ Harakat · J Zarba · K Ushlash · L Tepish · U Usul · Space Qochish
+          WASD / ↑↓←→ Harakat · J Siltash · K Ushlash · L Chalish · U Usul · Space Qochish
         </span>
       </div>
     </div>

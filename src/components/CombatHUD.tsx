@@ -517,7 +517,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
         <div className="hidden lg:block short:hidden text-[11px] font-mono-num text-slate-200/75 bg-slate-950/70 px-3.5 py-1.5 rounded-lg border border-white/10">
           {gameMode === 'local2p'
             ? '1-O‘yinchi: WASD + F/G/H/R/Space + 1–9/0/-/= · 2-O‘yinchi: ↑↓←→ + B/N/M/,/Enter · Esc Pauza'
-            : 'WASD Harakat · J Zarba · K Ushlash · L Tepish · U Usul (1–9,0,-,=) · Space Qochish · Esc Pauza'}
+            : 'WASD Harakat · J Siltash · K Ushlash · L Chalish · U Usul (1–9,0,-,=) · Space Qochish · Esc Pauza'}
         </div>
 
         {/* Right 5 Circular Kurash Action Buttons: 2-row PUBG/Free Fire thumb cluster on short landscape, 3-row classic cluster on tall viewports */}
@@ -555,7 +555,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
             className="w-12 h-12 sm:w-14 sm:h-14 short:w-[52px] short:h-[52px] md:w-16 md:h-16 short:col-start-2 short:row-start-2 rounded-full bg-slate-900/85 border-2 border-slate-300/60 hover:border-amber-300 flex flex-col items-center justify-center text-white active:scale-95 transition-transform cursor-pointer touch-manipulation"
           >
             <Zap className="w-4 h-4 sm:w-5 sm:h-5 short:w-4 short:h-4 text-sky-300" />
-            <span className="text-[9px] sm:text-[10px] short:text-[9px] font-bold leading-none mt-0.5">Zarba</span>
+            <span className="text-[9px] sm:text-[10px] short:text-[9px] font-bold leading-none mt-0.5">Siltash</span>
           </button>
           <button
             type="button"
@@ -567,7 +567,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
             className="w-12 h-12 sm:w-14 sm:h-14 short:w-12 short:h-12 md:w-16 md:h-16 short:col-start-3 short:row-start-1 rounded-full bg-slate-900/85 border-2 border-slate-300/60 hover:border-amber-300 flex flex-col items-center justify-center text-white active:scale-95 transition-transform cursor-pointer touch-manipulation"
           >
             <Footprints className="w-4 h-4 sm:w-5 sm:h-5 short:w-4 short:h-4 text-orange-300" />
-            <span className="text-[9px] sm:text-[10px] short:text-[9px] font-bold leading-none mt-0.5">Tepish</span>
+            <span className="text-[9px] sm:text-[10px] short:text-[9px] font-bold leading-none mt-0.5">Chalish</span>
           </button>
 
           <div className="short:hidden md:block hidden" />

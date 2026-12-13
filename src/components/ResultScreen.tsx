@@ -122,7 +122,7 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 sm:gap-2.5 text-slate-200">
                 <Swords className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
-                <span>Zarba</span>
+                <span>Siltash / Chalish</span>
               </span>
               <span className="font-mono-num font-bold text-white">{result.strikesLanded}</span>
             </div>

@@ -882,6 +882,8 @@ export class KuresEngine {
       const showPaired =
         this.inspectorAnim === 'ushlash' ||
         this.inspectorAnim === 'grappling' ||
+        this.inspectorAnim === 'zarba' ||
+        this.inspectorAnim === 'tepish' ||
         isThrowPreview;
       this.p2.rig.root.visible = showPaired;
       if (showPaired) {
@@ -1248,13 +1250,16 @@ export class KuresEngine {
   private startAction(actor: ActorState, action: CombatActionType): boolean {
     if (actor.stunTimer > 0 || actor.groundedTimer > 0) return false;
 
-    // Allow responsive combo chaining out of hit-confirmed strikes/kicks into Ushlash or Dodge!
+    // Allow responsive Kurash combo chaining out of snatch-pull / ankle-sweep into Ushlash, follow-up Trip, or Dodge!
     const isNeutralState = actor.action === 'idle' || actor.action === 'move' || actor.action === 'run';
     const isHitComboCancel =
       (actor.action === 'zarba' || actor.action === 'tepish') &&
       actor.hitApplied &&
-      actor.actionTimer >= actor.actionDuration * 0.46 &&
-      (action === 'ushlash' || action === 'qochish');
+      actor.actionTimer >= actor.actionDuration * 0.44 &&
+      (action === 'ushlash' ||
+        action === 'qochish' ||
+        (actor.action === 'zarba' && action === 'tepish') ||
+        (actor.action === 'tepish' && action === 'zarba'));
     if (!isNeutralState && !isHitComboCancel) return false;
 
     if (action !== 'zarba' && action !== 'ushlash' && action !== 'tepish' && action !== 'qochish') {
@@ -1276,14 +1281,14 @@ export class KuresEngine {
     actor.hitApplied = false;
 
     if (action === 'zarba') {
-      actor.actionDuration = 0.42;
-      soundEngine.playWhoosh(330);
+      actor.actionDuration = 0.48;
+      soundEngine.playWhoosh(280);
     } else if (action === 'ushlash') {
       actor.actionDuration = 0.44;
       soundEngine.playWhoosh(250);
     } else if (action === 'tepish') {
-      actor.actionDuration = 0.54;
-      soundEngine.playWhoosh(215);
+      actor.actionDuration = 0.56;
+      soundEngine.playWhoosh(220);
     } else if (action === 'qochish') {
       actor.actionDuration = 0.34;
       actor.invulnTimer = 0.28;
@@ -1586,6 +1591,8 @@ export class KuresEngine {
       const showPaired =
         this.inspectorAnim === 'ushlash' ||
         this.inspectorAnim === 'grappling' ||
+        this.inspectorAnim === 'zarba' ||
+        this.inspectorAnim === 'tepish' ||
         isThrowPreview;
       if (this.inspectorView === 'free' && !showPaired) {
         this.p1.rig.root.rotation.y += dt * 0.65;
@@ -1594,7 +1601,7 @@ export class KuresEngine {
       const pairedDefenderClip: CombatActionType =
         this.inspectorAnim === 'ushlash' || this.inspectorAnim === 'grappling'
           ? 'grappling'
-          : this.inspectorAnim === 'balance_break'
+          : this.inspectorAnim === 'balance_break' || this.inspectorAnim === 'zarba' || this.inspectorAnim === 'tepish'
             ? 'hit'
             : this.inspectorAnim === 'leg_trip' ||
                 this.inspectorAnim === 'foot_sweep' ||
@@ -2516,11 +2523,11 @@ export class KuresEngine {
           actor.yaw += diff * (1 - Math.exp(-18 * dt));
         }
 
-        const approachEnd = actor.action === 'tepish' ? 0.38 : 0.48;
+        const approachEnd = actor.action === 'tepish' ? 0.42 : 0.48;
         if (prog < approachEnd && facingDot > 0.1) {
-          const stopDist = actor.action === 'ushlash' ? 0.54 : actor.action === 'zarba' ? 0.6 : 0.66;
+          const stopDist = actor.action === 'ushlash' ? 0.54 : actor.action === 'zarba' ? 0.56 : 0.62;
           const gap = Math.max(0, distOpp - stopDist);
-          const maxStepSpeed = actor.action === 'ushlash' ? 3.8 : actor.action === 'zarba' ? 2.6 : 2.1;
+          const maxStepSpeed = actor.action === 'ushlash' ? 3.8 : actor.action === 'zarba' ? 3.1 : 2.6;
           const stepSpeed = Math.min(maxStepSpeed, gap / Math.max(0.05, dt * 3.2));
           actor.vx = dirToOppX * stepSpeed;
           actor.vz = dirToOppZ * stepSpeed;
@@ -2535,7 +2542,7 @@ export class KuresEngine {
 
       const hitWindow = actor.action === 'zarba' ? 0.38
         : actor.action === 'ushlash' ? 0.45
-        : actor.action === 'tepish' ? 0.42
+        : actor.action === 'tepish' ? 0.44
         : 2;
 
       if (!actor.hitApplied && prog >= hitWindow) {
@@ -2571,17 +2578,17 @@ export class KuresEngine {
     const dz = defender.z - attacker.z;
     const dist = Math.hypot(dx, dz);
 
-    // Genuine arm/foot physical reach — crisp contact range matching visual punch/kick/grab
+    // Genuine collar/sleeve grab & low leg-sweep physical reach
     const reach = attacker.action === 'tepish' ? 1.32
       : attacker.action === 'ushlash' ? 1.24
-      : 1.14;
+      : 1.22;
 
     if (dist > reach || defender.groundedTimer > 0) return;
 
     const fx = Math.sin(attacker.yaw);
     const fz = Math.cos(attacker.yaw);
     const dot = (dx * fx + dz * fz) / Math.max(0.01, dist);
-    if (dot < 0.5) return;
+    if (dot < 0.48) return;
 
     if (defender.invulnTimer > 0) {
       this.emitCalloutWorld(defender.x, 1.85, defender.z, 'QOCHDI!', '#38bdf8');
@@ -2596,58 +2603,118 @@ export class KuresEngine {
 
     const kushFactor = 0.8 + attacker.config.stats.kush / 130;
     const techFactor = 0.8 + attacker.config.stats.texnika / 130;
+    const dirX = dx / Math.max(0.01, dist);
+    const dirZ = dz / Math.max(0.01, dist);
+    const perpX = dirZ;
+    const perpZ = -dirX;
+
     let dmg = 0;
     let balDmg = 0;
-    let knockback = 2.4;
-    let stun = 0.28;
+    let knockX = 0;
+    let knockZ = 0;
+    let stun = 0.3;
     let heavy = false;
+    let toppled = false;
 
     if (attacker.action === 'zarba') {
-      dmg = Math.round(10 * kushFactor);
-      balDmg = 14;
-      knockback = 2.8;
-      stun = 0.24;
-      attacker.score += 1;
-      attacker.usul = Math.min(100, attacker.usul + 12);
-      if (attacker.slot === 1) this.totalStrikesLanded++;
-      this.emitCalloutWorld(defender.x, 1.85, defender.z, `-${dmg}`, '#f8fafc', 'ZARBA');
+      // Kurash Siltash: seize yakhtak collar/sleeve & yank opponent forward-sideways off balance
+      balDmg = 26;
+      const nextBal = Math.max(0, defender.balance - balDmg);
+      const canTopple = nextBal <= 34 || (nextBal <= 44 && defender.stamina < 28);
+      if (canTopple) {
+        toppled = true;
+        heavy = true;
+        dmg = Math.round(14 * (kushFactor * 0.55 + techFactor * 0.45));
+        // Yank forward-sideways down onto the mat
+        knockX = -dirX * 1.35 + perpX * 2.1;
+        knockZ = -dirZ * 1.35 + perpZ * 2.1;
+        attacker.score += 3;
+        attacker.usul = Math.min(100, attacker.usul + 16);
+        if (attacker.slot === 1) this.totalStrikesLanded++;
+        this.emitCalloutWorld(defender.x, 1.88, defender.z, 'CHALA! SILTAB QULATDI!', '#facc15', `-${dmg} JON`);
+      } else {
+        dmg = Math.round(6 * kushFactor);
+        // Pull opponent IN & sideways off their center of gravity instead of boxing knockback
+        knockX = -dirX * 1.85 + perpX * 1.75;
+        knockZ = -dirZ * 1.85 + perpZ * 1.75;
+        stun = 0.3;
+        attacker.score += 1;
+        attacker.usul = Math.min(100, attacker.usul + 15);
+        if (attacker.slot === 1) this.totalStrikesLanded++;
+        this.emitCalloutWorld(defender.x, 1.85, defender.z, 'SILTASH!', '#38bdf8', `-${balDmg} MUVOZANAT`);
+      }
     } else if (attacker.action === 'tepish') {
-      dmg = Math.round(14 * (kushFactor * 0.5 + techFactor * 0.5));
-      balDmg = 24;
-      knockback = 4.2;
-      stun = 0.44;
-      heavy = true;
-      attacker.score += 2;
-      attacker.usul = Math.min(100, attacker.usul + 14);
-      defender.stamina = Math.max(0, defender.stamina - 16);
-      if (attacker.slot === 1) this.totalStrikesLanded++;
-      this.emitCalloutWorld(defender.x, 1.85, defender.z, `-${dmg}`, '#fb923c', 'TEPISH');
+      // Kurash Chalish: grip upper body & sweep ankle out from underneath to topple opponent
+      balDmg = 32;
+      defender.stamina = Math.max(0, defender.stamina - 14);
+      const nextBal = Math.max(0, defender.balance - balDmg);
+      const canTopple = nextBal <= 46;
+      if (canTopple) {
+        toppled = true;
+        heavy = true;
+        dmg = Math.round(16 * (kushFactor * 0.45 + techFactor * 0.55));
+        knockX = perpX * 2.55 + dirX * 1.1;
+        knockZ = perpZ * 2.55 + dirZ * 1.1;
+        attacker.score += 4;
+        attacker.usul = Math.min(100, attacker.usul + 18);
+        if (attacker.slot === 1) this.totalStrikesLanded++;
+        this.emitCalloutWorld(defender.x, 1.88, defender.z, 'CHALA! CHALIB YIQITDI!', '#facc15', `-${dmg} JON`);
+      } else {
+        heavy = true;
+        dmg = Math.round(9 * techFactor);
+        knockX = perpX * 2.35 + dirX * 0.9;
+        knockZ = perpZ * 2.35 + dirZ * 0.9;
+        stun = 0.38;
+        attacker.score += 1;
+        attacker.usul = Math.min(100, attacker.usul + 15);
+        if (attacker.slot === 1) this.totalStrikesLanded++;
+        this.emitCalloutWorld(defender.x, 1.85, defender.z, 'OYOQ CHALISH!', '#fb923c', `-${balDmg} MUVOZANAT`);
+      }
     }
 
     defender.hp = Math.max(0, defender.hp - dmg);
     defender.balance = Math.max(0, defender.balance - balDmg);
     defender.hitFlash = 1.0;
-    defender.stunTimer = stun;
-    defender.action = 'hit';
-    defender.actionTimer = 0;
-    defender.actionDuration = stun;
-    defender.rig.playAction('hit', { forceRestart: true });
+    defender.vx = knockX;
+    defender.vz = knockZ;
 
-    const dirX = dx / Math.max(0.01, dist);
-    const dirZ = dz / Math.max(0.01, dist);
-    defender.vx = dirX * knockback;
-    defender.vz = dirZ * knockback;
-
-    soundEngine.playImpact(heavy);
-    if (this.onlineRole === 'host') {
-      this.lastOnlineEvent.kind = heavy ? 'kick' : 'strike';
-    }
-    this.spawnBurst((attacker.x + defender.x) * 0.5, 1.05, (attacker.z + defender.z) * 0.5, heavy ? 12 : 7, heavy);
-    if (heavy) {
-      this.hitstopTimer = 0.04;
+    if (toppled) {
+      const groundHold = defender.hp > 0 ? 0.94 : 999;
+      defender.groundedTimer = groundHold;
+      defender.stunTimer = groundHold;
+      defender.action = 'knockdown';
+      defender.actionTimer = 0;
+      defender.actionDuration = 0.65;
+      defender.rig.playAction('knockdown', { forceRestart: true, fadeDuration: 0.08 });
+      soundEngine.playGripLock();
+      soundEngine.playMatSlam();
+      this.triggerImpactRing(defender.x, defender.z, '#facc15');
+      this.spawnBurst(defender.x, 0.22, defender.z, 14, true);
+      if (this.onlineRole === 'host') {
+        this.lastOnlineEvent.kind = 'slam';
+      }
+      this.hitstopTimer = 0.045;
       this.shakeIntensity = 0.16;
     } else {
-      this.shakeIntensity = 0.08;
+      defender.stunTimer = stun;
+      defender.action = 'hit';
+      defender.actionTimer = 0;
+      defender.actionDuration = stun;
+      defender.rig.playAction('hit', { forceRestart: true });
+      soundEngine.playGripLock();
+      if (heavy) {
+        soundEngine.playImpact(true);
+      }
+      if (this.onlineRole === 'host') {
+        this.lastOnlineEvent.kind = heavy ? 'kick' : 'grapple';
+      }
+      this.spawnBurst((attacker.x + defender.x) * 0.5, 0.95, (attacker.z + defender.z) * 0.5, heavy ? 10 : 7, heavy);
+      if (heavy) {
+        this.hitstopTimer = 0.035;
+        this.shakeIntensity = 0.12;
+      } else {
+        this.shakeIntensity = 0.07;
+      }
     }
   }
 
@@ -2699,7 +2766,7 @@ export class KuresEngine {
       moveZ = nx * 0.78 * ai.aiStrafeDir;
     }
 
-    // Smart AI combo & attack selection (mixes sweeps, collar strikes, and grabs smoothly)
+    // Smart AI combo & attack selection (mixes yakhtak snatches, ankle sweeps, and clinches smoothly)
     const canAiFollowup =
       ai.action === 'zarba' && ai.hitApplied && ai.actionTimer >= ai.actionDuration * 0.48 && dist < 1.32;
     if (
@@ -2709,7 +2776,7 @@ export class KuresEngine {
     ) {
       const roll = Math.random();
       let chosen: CombatActionType = 'zarba';
-      if (canAiFollowup) chosen = 'ushlash';
+      if (canAiFollowup) chosen = target.balance <= 55 && Math.random() < 0.55 ? 'tepish' : 'ushlash';
       else if (roll < 0.46) chosen = 'ushlash';
       else if (roll < 0.74) chosen = 'tepish';
 

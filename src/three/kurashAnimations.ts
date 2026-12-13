@@ -627,82 +627,72 @@ export function createKurashAnimationClips(): Record<KurashClipName, THREE.Anima
     ),
   );
 
-  // 5. Strike (Zarba — snappy hip coil -> explosive cross/collar-snap drive -> crisp guard recoil)
+  // 5. Collar & Sleeve Snatch-Pull (Siltash / Zarba — step in, seize yakhtak collar/belt, yank sideways off balance)
   const zarba = buildClipFromFrames(
     'Strike',
-    0.42,
+    0.48,
     groundKeyframes(
       [
         { time: 0, hipsPos: [0, 0.915, 0], bones: STANCE_BASE },
         {
-          // Rapid hip & shoulder wind-up with left hand high in defensive check
-          time: 0.08,
-          hipsPos: [0, 0.885, -0.025],
+          // Step in smoothly opening both hands to seize opponent's collar & upper sleeve
+          time: 0.11,
+          hipsPos: [0, 0.865, 0.1],
           bones: mergePose({
-            mixamorigHips: [0, -0.48, 0],
-            mixamorigSpine: [0.14, -0.24, 0],
-            mixamorigSpine1: [0.16, -0.36, 0],
-            mixamorigRightShoulder: [0, -0.06, -0.06],
-            mixamorigRightArm: [0.18, 0.14, 0.32],
-            mixamorigRightForeArm: [0, 1.62, -0.1],
-            mixamorigLeftArm: [0.28, -1.16, -0.34],
-            mixamorigLeftForeArm: [0, -1.48, 0.24],
-            mixamorigRightUpLeg: [0.28, -0.16, -0.06],
-            mixamorigRightLeg: [0.46, 0, 0],
-          }),
-        },
-        {
-          // Explosive full-hip rotation & shoulder extension snap
-          time: 0.17,
-          hipsPos: [0, 0.875, 0.13],
-          bones: mergePose({
-            mixamorigHips: [0, 0.28, 0],
-            mixamorigSpine: [0.22, 0.26, 0],
-            mixamorigSpine1: [0.22, 0.44, 0],
-            mixamorigRightShoulder: [0, 0.34, 0],
-            mixamorigRightArm: [0.05, 1.5, 0.08],
-            mixamorigRightForeArm: [0, 0.05, 0],
-            mixamorigRightHand: [0, 0, -0.05],
-            mixamorigLeftArm: [0.24, -0.82, -0.58],
-            mixamorigLeftForeArm: [0, -1.52, 0.26],
+            mixamorigHips: [0, -0.2, 0],
+            mixamorigSpine: [0.24, 0.06, 0],
+            mixamorigSpine1: [0.18, 0.06, 0],
+            mixamorigLeftShoulder: [0, -0.24, 0.02],
+            mixamorigLeftArm: [0.22, -1.32, -0.2],
+            mixamorigLeftForeArm: [0, -0.58, 0.1],
+            mixamorigRightShoulder: [0, 0.24, -0.02],
+            mixamorigRightArm: [0.24, 1.34, 0.2],
+            mixamorigRightForeArm: [0, 0.56, -0.1],
             mixamorigLeftUpLeg: [-0.58, 0.1, 0.06],
-            mixamorigLeftLeg: [0.88, 0, 0],
-            mixamorigLeftFoot: [-0.3, 0, 0],
-            mixamorigRightUpLeg: [0.34, -0.14, -0.06],
-            mixamorigRightLeg: [0.3, 0, 0],
-            mixamorigRightFoot: [-0.22, 0, 0],
-            mixamorigRightToeBase: [-0.36, 0, 0],
+            mixamorigLeftLeg: [0.92, 0, 0],
+            mixamorigLeftFoot: [-0.34, 0, 0],
+            mixamorigRightUpLeg: [0.22, -0.12, -0.06],
+            mixamorigRightLeg: [0.42, 0, 0],
           }),
         },
         {
-          // Impact follow-through hold
+          // Clamp yakhtak & execute sharp rotational collar/sleeve pull breaking opponent forward-sideways
           time: 0.23,
-          hipsPos: [0, 0.88, 0.12],
+          hipsPos: [-0.02, 0.84, 0.05],
           bones: mergePose({
-            mixamorigHips: [0, 0.24, 0],
-            mixamorigSpine: [0.2, 0.24, 0],
-            mixamorigSpine1: [0.2, 0.4, 0],
-            mixamorigRightShoulder: [0, 0.3, 0],
-            mixamorigRightArm: [0.07, 1.44, 0.1],
-            mixamorigRightForeArm: [0, 0.14, 0],
-            mixamorigLeftArm: [0.24, -0.86, -0.54],
-            mixamorigLeftUpLeg: [-0.56, 0.1, 0.06],
-            mixamorigLeftLeg: [0.86, 0, 0],
-            mixamorigLeftFoot: [-0.3, 0, 0],
+            mixamorigHips: [0, 0.34, 0],
+            mixamorigSpine: [0.06, -0.34, -0.14],
+            mixamorigSpine1: [0.04, -0.28, -0.1],
+            mixamorigHead: [-0.06, -0.16, 0],
+            mixamorigLeftShoulder: [0, -0.16, 0.06],
+            mixamorigLeftArm: [0.2, -1.04, -0.44],
+            mixamorigLeftForeArm: [0, -1.34, 0.16],
+            mixamorigRightShoulder: [0, 0.16, -0.06],
+            mixamorigRightArm: [0.22, 1.08, 0.44],
+            mixamorigRightForeArm: [0, 1.36, -0.16],
+            mixamorigLeftUpLeg: [-0.62, 0.1, 0.08],
+            mixamorigLeftLeg: [1.02, 0, 0],
+            mixamorigLeftFoot: [-0.4, 0, 0],
+            mixamorigRightUpLeg: [0.28, -0.14, -0.08],
+            mixamorigRightLeg: [0.5, 0, 0],
+            mixamorigRightFoot: [-0.48, 0, 0],
           }),
         },
         {
-          // Crisp elbow snap-back into high guard
-          time: 0.32,
-          hipsPos: [0, 0.9, 0.05],
+          // Controlled tug hold checking opponent stumble
+          time: 0.34,
+          hipsPos: [-0.01, 0.87, 0.04],
           bones: mergePose({
-            mixamorigHips: [0, -0.02, 0],
-            mixamorigSpine1: [0.13, 0.16, 0],
-            mixamorigRightArm: [0.24, 1.18, 0.28],
-            mixamorigRightForeArm: [0, 1.18, -0.2],
+            mixamorigHips: [0, 0.2, 0],
+            mixamorigSpine: [0.1, -0.18, -0.06],
+            mixamorigSpine1: [0.08, -0.14, -0.04],
+            mixamorigLeftArm: [0.24, -1.08, -0.38],
+            mixamorigLeftForeArm: [0, -1.26, 0.18],
+            mixamorigRightArm: [0.26, 1.12, 0.38],
+            mixamorigRightForeArm: [0, 1.28, -0.18],
           }),
         },
-        { time: 0.42, hipsPos: [0, 0.915, 0], bones: STANCE_BASE },
+        { time: 0.48, hipsPos: [0, 0.915, 0], bones: STANCE_BASE },
       ],
       { snapFeet: true },
     ),
@@ -1069,69 +1059,65 @@ export function createKurashAnimationClips(): Record<KurashClipName, THREE.Anima
     ),
   );
 
-  // 10. Inside Leg-Sweep / Low Shin Snap Kick (Tepish — Kurash-authentic knee chamber + sweeping whip)
+  // 10. Grip-and-Ankle-Sweep Trip (Chalish / Tepish — seize opponent's collar/sleeve & reap ankle low along mat)
   const tepish = buildClipFromFrames(
     'Sweep',
-    0.54,
+    0.56,
     groundKeyframes(
       [
         { time: 0, hipsPos: [0, 0.915, 0], bones: STANCE_BASE },
         {
-          // Pivot standing foot & chamber knee across centerline
-          time: 0.12,
-          hipsPos: [-0.03, 0.9, 0.03],
+          // Step inside gripping opponent's yakhtak collar & sleeve while opening sweeping foot low
+          time: 0.13,
+          hipsPos: [-0.04, 0.885, 0.08],
           bones: mergePose({
-            mixamorigHips: [0, 0.24, -0.04],
-            mixamorigSpine: [-0.04, -0.22, -0.12],
-            mixamorigRightUpLeg: [-1.14, 0.24, -0.2],
-            mixamorigRightLeg: [1.5, 0, 0],
-            mixamorigLeftUpLeg: [-0.46, 0.06, 0.08],
-            mixamorigLeftLeg: [0.82, 0, 0],
+            mixamorigHips: [0, -0.2, -0.04],
+            mixamorigSpine: [0.18, 0.22, -0.08],
+            mixamorigLeftArm: [0.22, -1.32, -0.2],
+            mixamorigLeftForeArm: [0, -0.78, 0],
+            mixamorigRightArm: [0.24, 1.32, 0.18],
+            mixamorigRightForeArm: [0, 0.78, 0],
+            mixamorigLeftUpLeg: [-0.5, 0.06, 0.08],
+            mixamorigLeftLeg: [0.86, 0, 0],
             mixamorigLeftFoot: [-0.36, 0, 0],
-            mixamorigLeftArm: [0.24, -0.96, -0.48],
-            mixamorigRightArm: [0.24, 0.96, 0.48],
-          }),
-        },
-        {
-          // Explosive inside shin-snap whip across thigh/ribs
-          time: 0.23,
-          hipsPos: [-0.04, 0.895, 0.1],
-          bones: mergePose({
-            mixamorigHips: [0, 0.52, -0.08],
-            mixamorigSpine: [-0.14, -0.44, -0.22],
-            mixamorigSpine1: [-0.08, -0.2, 0],
-            mixamorigRightUpLeg: [-0.96, 0.44, -0.28],
-            mixamorigRightLeg: [0.16, 0, 0],
-            mixamorigRightFoot: [0.2, 0, 0],
-            mixamorigLeftUpLeg: [-0.48, 0.08, 0.08],
-            mixamorigLeftLeg: [0.84, 0, 0],
-            mixamorigLeftFoot: [-0.36, 0, 0],
-            mixamorigLeftArm: [0.18, -0.78, -0.64],
-            mixamorigRightArm: [0.18, 0.78, 0.64],
-          }),
-        },
-        {
-          // Brief follow-through arc
-          time: 0.31,
-          hipsPos: [-0.03, 0.9, 0.08],
-          bones: mergePose({
-            mixamorigHips: [0, 0.44, -0.06],
-            mixamorigSpine: [-0.1, -0.36, -0.18],
-            mixamorigRightUpLeg: [-0.88, 0.36, -0.22],
+            mixamorigRightUpLeg: [-0.34, -0.18, -0.24],
             mixamorigRightLeg: [0.46, 0, 0],
           }),
         },
         {
-          // Rapid re-chamber back into balance
-          time: 0.41,
-          hipsPos: [0, 0.905, 0.03],
+          // Explosive low ankle/shin crescent reap while wrenching gripped yakhtak sideways-down
+          time: 0.27,
+          hipsPos: [0.02, 0.875, 0.14],
           bones: mergePose({
-            mixamorigHips: [0, 0.14, 0],
-            mixamorigRightUpLeg: [-0.82, 0.16, -0.12],
-            mixamorigRightLeg: [1.18, 0, 0],
+            mixamorigHips: [0, 0.42, 0.05],
+            mixamorigSpine: [0.24, -0.36, 0.14],
+            mixamorigSpine1: [0.18, -0.24, 0.08],
+            mixamorigLeftArm: [0.2, -1.06, -0.46],
+            mixamorigLeftForeArm: [0, -1.16, 0],
+            mixamorigRightArm: [0.24, 1.36, -0.04],
+            mixamorigRightForeArm: [0, 0.92, 0],
+            mixamorigLeftUpLeg: [-0.5, 0.06, 0.08],
+            mixamorigLeftLeg: [0.84, 0, 0],
+            mixamorigLeftFoot: [-0.34, 0, 0],
+            mixamorigRightUpLeg: [-0.58, 0.38, 0.2],
+            mixamorigRightLeg: [0.22, 0, 0],
+            mixamorigRightFoot: [0.1, 0, 0.18],
           }),
         },
-        { time: 0.54, hipsPos: [0, 0.915, 0], bones: STANCE_BASE },
+        {
+          // Follow-through torque pulling opponent's shoulder down toward swept side
+          time: 0.4,
+          hipsPos: [0.03, 0.885, 0.11],
+          bones: mergePose({
+            mixamorigHips: [0, 0.36, 0.04],
+            mixamorigSpine: [0.24, -0.32, 0.12],
+            mixamorigLeftArm: [0.22, -1.04, -0.48],
+            mixamorigRightArm: [0.24, 1.34, 0.06],
+            mixamorigRightUpLeg: [-0.56, 0.34, 0.16],
+            mixamorigRightLeg: [0.44, 0, 0],
+          }),
+        },
+        { time: 0.56, hipsPos: [0, 0.915, 0], bones: STANCE_BASE },
       ],
       { snapFeet: true },
     ),
