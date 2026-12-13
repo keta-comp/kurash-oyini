@@ -167,6 +167,80 @@ function groundKeyframes(
   return adjusted;
 }
 
+const LOOPING_CLIP_NAMES = new Set([
+  'Hero',
+  'Idle',
+  'Walking',
+  'Running',
+  'Grappling',
+  'LeftHandGrip',
+  'RightHandGrip',
+  'Grounded',
+  'Victory',
+]);
+
+function alignQuatTo(target: THREE.Quaternion, ref: THREE.Quaternion): THREE.Quaternion {
+  if (target.dot(ref) < 0) {
+    target.set(-target.x, -target.y, -target.z, -target.w);
+  }
+  return target;
+}
+
+function quatLog(q: THREE.Quaternion, out: THREE.Vector3): THREE.Vector3 {
+  const vx = q.x;
+  const vy = q.y;
+  const vz = q.z;
+  const vLen = Math.hypot(vx, vy, vz);
+  if (vLen < 1e-6) return out.set(0, 0, 0);
+  const theta = Math.atan2(vLen, THREE.MathUtils.clamp(q.w, -1, 1));
+  const scale = theta / vLen;
+  return out.set(vx * scale, vy * scale, vz * scale);
+}
+
+function quatExp(v: THREE.Vector3, out: THREE.Quaternion): THREE.Quaternion {
+  const theta = v.length();
+  if (theta < 1e-6) return out.set(0, 0, 0, 1);
+  const s = Math.sin(theta) / theta;
+  return out.set(v.x * s, v.y * s, v.z * s, Math.cos(theta));
+}
+
+function computeSquadTangents(quats: THREE.Quaternion[], isLoop: boolean, tension = 0.72): THREE.Quaternion[] {
+  const n = quats.length;
+  const tangents: THREE.Quaternion[] = new Array(n);
+  const qInv = new THREE.Quaternion();
+  const qRel = new THREE.Quaternion();
+  const logA = new THREE.Vector3();
+  const logB = new THREE.Vector3();
+  const sum = new THREE.Vector3();
+  const expQ = new THREE.Quaternion();
+
+  for (let i = 0; i < n; i++) {
+    if (!isLoop && (i === 0 || i === n - 1)) {
+      tangents[i] = quats[i].clone();
+      continue;
+    }
+    const qCur = quats[i];
+    const qPrev = i === 0 ? quats[n - 2].clone() : quats[i - 1].clone();
+    const qNext = i === n - 1 ? quats[1].clone() : quats[i + 1].clone();
+    alignQuatTo(qPrev, qCur);
+    alignQuatTo(qNext, qCur);
+
+    qInv.copy(qCur).conjugate();
+    qRel.copy(qInv).multiply(qNext);
+    if (qRel.w < 0) qRel.set(-qRel.x, -qRel.y, -qRel.z, -qRel.w);
+    quatLog(qRel, logA);
+
+    qRel.copy(qInv).multiply(qPrev);
+    if (qRel.w < 0) qRel.set(-qRel.x, -qRel.y, -qRel.z, -qRel.w);
+    quatLog(qRel, logB);
+
+    sum.addVectors(logA, logB).multiplyScalar(-0.25 * tension);
+    quatExp(sum, expQ);
+    tangents[i] = qCur.clone().multiply(expQ).normalize();
+  }
+  return tangents;
+}
+
 function buildClipFromFrames(
   name: string,
   duration: number,
@@ -180,55 +254,171 @@ function buildClipFromFrames(
     Object.keys(f.bones).forEach((bn) => boneNames.add(bn));
   }
 
+  const isLoop = LOOPING_CLIP_NAMES.has(name);
+  const useDenseSmooth = frames.length >= 3;
+
+  // Build dense C1 sampling timeline (~30fps) preserving every original keyframe timestamp
+  const sampleSchedule: Array<{ seg: number; u: number; time: number }> = [];
+  if (useDenseSmooth) {
+    const maxSegStep = 0.036;
+    for (let seg = 0; seg < frames.length - 1; seg++) {
+      const t0 = frames[seg].time;
+      const t1 = frames[seg + 1].time;
+      const dt = Math.max(0.001, t1 - t0);
+      const steps = Math.max(1, Math.ceil(dt / maxSegStep));
+      for (let s = 0; s < steps; s++) {
+        const u = s / steps;
+        sampleSchedule.push({ seg, u, time: t0 + dt * u });
+      }
+    }
+    sampleSchedule.push({
+      seg: frames.length - 2,
+      u: 1,
+      time: frames[frames.length - 1].time,
+    });
+  }
+
   const tracks: THREE.KeyframeTrack[] = [];
 
   if (hasHipsPos) {
-    const times: number[] = [];
-    const values: number[] = [];
+    const rawPts: THREE.Vector3[] = [];
+    const rawTimes: number[] = [];
     for (const f of frames) {
       if (f.hipsPos) {
-        times.push(f.time);
-        values.push(f.hipsPos[0], f.hipsPos[1], f.hipsPos[2]);
+        rawTimes.push(f.time);
+        rawPts.push(new THREE.Vector3(f.hipsPos[0], f.hipsPos[1], f.hipsPos[2]));
       }
     }
-    const interp =
-      smoothHips && times.length >= 3 ? THREE.InterpolateSmooth : THREE.InterpolateLinear;
-    tracks.push(new THREE.VectorKeyframeTrack('mixamorigHips.position', times, values, interp));
+
+    if (useDenseSmooth && smoothHips && rawPts.length === frames.length) {
+      const n = rawPts.length;
+      const vels: THREE.Vector3[] = new Array(n);
+      const tension = 0.72;
+      for (let i = 0; i < n; i++) {
+        if (!isLoop && (i === 0 || i === n - 1)) {
+          const pA = i === 0 ? rawPts[0] : rawPts[n - 2];
+          const pB = i === 0 ? rawPts[1] : rawPts[n - 1];
+          const dt = Math.max(0.001, i === 0 ? rawTimes[1] - rawTimes[0] : rawTimes[n - 1] - rawTimes[n - 2]);
+          vels[i] = pB.clone().sub(pA).multiplyScalar((0.55 * tension) / dt);
+        } else {
+          const pPrev = i === 0 ? rawPts[n - 2] : rawPts[i - 1];
+          const pNext = i === n - 1 ? rawPts[1] : rawPts[i + 1];
+          const dtSpan =
+            i === 0
+              ? (rawTimes[1] - rawTimes[0]) + (rawTimes[n - 1] - rawTimes[n - 2])
+              : i === n - 1
+                ? (rawTimes[1] - rawTimes[0]) + (rawTimes[n - 1] - rawTimes[n - 2])
+                : rawTimes[i + 1] - rawTimes[i - 1];
+          vels[i] = pNext.clone().sub(pPrev).multiplyScalar(tension / Math.max(0.001, dtSpan));
+        }
+      }
+
+      const times: number[] = [];
+      const values: number[] = [];
+      for (const s of sampleSchedule) {
+        const i = s.seg;
+        const u = s.u;
+        const u2 = u * u;
+        const u3 = u2 * u;
+        const h = Math.max(0.001, rawTimes[i + 1] - rawTimes[i]);
+        const h00 = 2 * u3 - 3 * u2 + 1;
+        const h10 = u3 - 2 * u2 + u;
+        const h01 = -2 * u3 + 3 * u2;
+        const h11 = u3 - u2;
+        const p0 = rawPts[i];
+        const p1 = rawPts[i + 1];
+        const m0 = vels[i];
+        const m1 = vels[i + 1];
+        const x = h00 * p0.x + h10 * h * m0.x + h01 * p1.x + h11 * h * m1.x;
+        const y = h00 * p0.y + h10 * h * m0.y + h01 * p1.y + h11 * h * m1.y;
+        const z = h00 * p0.z + h10 * h * m0.z + h01 * p1.z + h11 * h * m1.z;
+        times.push(Number(s.time.toFixed(4)));
+        values.push(x, y, z);
+      }
+      tracks.push(new THREE.VectorKeyframeTrack('mixamorigHips.position', times, values));
+    } else {
+      const times: number[] = [];
+      const values: number[] = [];
+      for (let i = 0; i < rawPts.length; i++) {
+        times.push(rawTimes[i]);
+        values.push(rawPts[i].x, rawPts[i].y, rawPts[i].z);
+      }
+      const interp =
+        smoothHips && times.length >= 3 ? THREE.InterpolateSmooth : THREE.InterpolateLinear;
+      tracks.push(new THREE.VectorKeyframeTrack('mixamorigHips.position', times, values, interp));
+    }
   }
 
+  const qA = new THREE.Quaternion();
+  const qB = new THREE.Quaternion();
+  const qRes = new THREE.Quaternion();
+
   for (const bn of boneNames) {
-    const times: number[] = [];
-    const values: number[] = [];
-    for (const f of frames) {
-      const rot = f.bones[bn] ?? [0, 0, 0];
+    const rawQuats: THREE.Quaternion[] = [];
+    for (let i = 0; i < frames.length; i++) {
+      const rot = frames[i].bones[bn] ?? [0, 0, 0];
       _euler.set(rot[0], rot[1], rot[2], 'XYZ');
-      _quat.setFromEuler(_euler);
-      times.push(f.time);
-      values.push(_quat.x, _quat.y, _quat.z, _quat.w);
+      const q = new THREE.Quaternion().setFromEuler(_euler).normalize();
+      if (i > 0) alignQuatTo(q, rawQuats[i - 1]);
+      rawQuats.push(q);
     }
-    tracks.push(new THREE.QuaternionKeyframeTrack(`${bn}.quaternion`, times, values));
+
+    if (useDenseSmooth) {
+      const tangents = computeSquadTangents(rawQuats, isLoop, 0.72);
+      const times: number[] = [];
+      const values: number[] = [];
+      const prevOut = new THREE.Quaternion();
+
+      for (let idx = 0; idx < sampleSchedule.length; idx++) {
+        const { seg, u, time } = sampleSchedule[idx];
+        const q1 = rawQuats[seg];
+        const q2 = rawQuats[seg + 1];
+        const s1 = tangents[seg];
+        const s2 = tangents[seg + 1];
+
+        qA.slerpQuaternions(q1, q2, u);
+        qB.slerpQuaternions(s1, s2, u);
+        alignQuatTo(qB, qA);
+        qRes.slerpQuaternions(qA, qB, 2 * u * (1 - u)).normalize();
+        if (idx > 0) alignQuatTo(qRes, prevOut);
+        prevOut.copy(qRes);
+
+        times.push(Number(time.toFixed(4)));
+        values.push(qRes.x, qRes.y, qRes.z, qRes.w);
+      }
+      tracks.push(new THREE.QuaternionKeyframeTrack(`${bn}.quaternion`, times, values));
+    } else {
+      const times: number[] = [];
+      const values: number[] = [];
+      for (let i = 0; i < frames.length; i++) {
+        const q = rawQuats[i];
+        times.push(frames[i].time);
+        values.push(q.x, q.y, q.z, q.w);
+      }
+      tracks.push(new THREE.QuaternionKeyframeTrack(`${bn}.quaternion`, times, values));
+    }
   }
 
   return new THREE.AnimationClip(name, duration, tracks);
 }
 
-// Grounded Kurash wrestling stance (flat planted feet, chest/collar-level guard hands at y≈1.22m)
+// Grounded Kurash wrestling stance (athletic staggered stance, active collar-ready guard)
 const STANCE_BASE: Record<string, EulerPose> = {
   mixamorigHips: [0, -0.22, 0],
-  mixamorigSpine: [0.11, 0.08, 0],
+  mixamorigSpine: [0.12, 0.08, 0],
   mixamorigSpine1: [0.09, 0.08, 0],
   mixamorigSpine2: [0.06, 0.05, 0],
   mixamorigNeck: [-0.09, -0.04, 0],
   mixamorigHead: [-0.08, -0.04, 0],
-  mixamorigLeftShoulder: [0, -0.14, 0.08],
-  mixamorigLeftArm: [0.34, -0.92, -0.36],
-  mixamorigLeftForeArm: [0, -1.32, 0.28],
+  mixamorigLeftShoulder: [0, -0.14, 0.06],
+  mixamorigLeftArm: [0.32, -0.92, -0.34],
+  mixamorigLeftForeArm: [0, -1.3, 0.24],
   mixamorigLeftHand: [0, 0, 0.14],
-  mixamorigRightShoulder: [0, 0.14, -0.08],
-  mixamorigRightArm: [0.36, 1.0, 0.34],
-  mixamorigRightForeArm: [0, 1.38, -0.26],
+  mixamorigRightShoulder: [0, 0.14, -0.06],
+  mixamorigRightArm: [0.34, 1.0, 0.32],
+  mixamorigRightForeArm: [0, 1.36, -0.24],
   mixamorigRightHand: [0, 0, -0.14],
-  mixamorigLeftUpLeg: [-0.36, 0.14, 0.06],
+  mixamorigLeftUpLeg: [-0.36, 0.15, 0.07],
   mixamorigLeftLeg: [0.64, 0, 0],
   mixamorigLeftFoot: [-0.28, 0, 0],
   mixamorigLeftToeBase: [0, 0, 0],
@@ -358,62 +548,70 @@ export function createKurashAnimationClips(): Record<KurashClipName, THREE.Anima
     ),
   );
 
-  // 2. Idle (Live Kurash Wrestling Guard — subtle rhythmic weight shift, breathing, poised hands)
+  // 2. Idle (Live Kurash Wrestling Guard — elastic bounce, chest breathing, subtle shoulder/hand readiness)
   const idle = buildClipFromFrames(
     'Idle',
-    1.52,
+    1.6,
     groundKeyframes(
       [
         { time: 0, hipsPos: [0, 0.915, 0], bones: STANCE_BASE },
         {
-          time: 0.38,
-          hipsPos: [0.014, 0.905, 0.022],
+          time: 0.4,
+          hipsPos: [0.014, 0.903, 0.022],
           bones: mergePose({
             mixamorigHips: [0, -0.18, 0],
-            mixamorigSpine: [0.13, 0.06, 0],
+            mixamorigSpine: [0.14, 0.06, 0],
             mixamorigSpine1: [0.11, 0.06, 0],
             mixamorigSpine2: [0.07, 0.04, 0],
-            mixamorigLeftArm: [0.28, -0.96, -0.44],
-            mixamorigLeftForeArm: [0, -1.28, 0.24],
-            mixamorigRightArm: [0.3, 1.04, 0.42],
-            mixamorigRightForeArm: [0, 1.34, -0.22],
-            mixamorigLeftUpLeg: [-0.42, 0.14, 0.06],
+            mixamorigHead: [-0.1, -0.02, 0],
+            mixamorigLeftShoulder: [0, -0.15, 0.05],
+            mixamorigLeftArm: [0.28, -0.95, -0.4],
+            mixamorigLeftForeArm: [0, -1.26, 0.22],
+            mixamorigRightShoulder: [0, 0.15, -0.05],
+            mixamorigRightArm: [0.3, 1.03, 0.38],
+            mixamorigRightForeArm: [0, 1.32, -0.22],
+            mixamorigLeftUpLeg: [-0.42, 0.15, 0.07],
             mixamorigLeftLeg: [0.74, 0, 0],
             mixamorigLeftFoot: [-0.32, 0, 0],
           }),
         },
         {
-          time: 0.76,
-          hipsPos: [0.004, 0.922, 0.004],
+          time: 0.8,
+          hipsPos: [0.004, 0.923, 0.004],
           bones: mergePose({
             mixamorigHips: [0, -0.25, 0],
             mixamorigSpine: [0.09, 0.11, 0],
-            mixamorigSpine1: [0.08, 0.11, 0],
-            mixamorigLeftArm: [0.24, -0.86, -0.52],
-            mixamorigRightArm: [0.26, 0.94, 0.5],
+            mixamorigSpine1: [0.07, 0.11, 0],
+            mixamorigSpine2: [0.04, 0.06, 0],
+            mixamorigHead: [-0.06, -0.06, 0],
+            mixamorigLeftArm: [0.25, -0.88, -0.46],
+            mixamorigLeftForeArm: [0, -1.34, 0.25],
+            mixamorigRightArm: [0.27, 0.96, 0.44],
+            mixamorigRightForeArm: [0, 1.38, -0.24],
           }),
         },
         {
-          time: 1.14,
-          hipsPos: [-0.014, 0.906, -0.016],
+          time: 1.2,
+          hipsPos: [-0.014, 0.905, -0.015],
           bones: mergePose({
             mixamorigHips: [0, -0.24, 0],
-            mixamorigSpine: [0.12, 0.09, 0],
+            mixamorigSpine: [0.13, 0.09, 0],
             mixamorigSpine1: [0.11, 0.09, 0],
+            mixamorigHead: [-0.09, -0.03, 0],
             mixamorigRightUpLeg: [0.26, -0.14, -0.06],
             mixamorigRightLeg: [0.44, 0, 0],
             mixamorigRightFoot: [-0.52, 0, 0],
-            mixamorigLeftArm: [0.3, -0.92, -0.4],
-            mixamorigRightArm: [0.32, 1.02, 0.38],
+            mixamorigLeftArm: [0.3, -0.92, -0.38],
+            mixamorigRightArm: [0.32, 1.02, 0.36],
           }),
         },
-        { time: 1.52, hipsPos: [0, 0.915, 0], bones: STANCE_BASE },
+        { time: 1.6, hipsPos: [0, 0.915, 0], bones: STANCE_BASE },
       ],
       { snapFeet: true },
     ),
   );
 
-  // 3. Athletic Kurash Footwork Walk (grounded wrestler's glide with active collar-ready arms)
+  // 3. Athletic Kurash Footwork Walk (grounded wrestler's glide with rolling heel-to-toe cadence)
   const move = buildClipFromFrames(
     'Walking',
     0.84,
@@ -421,95 +619,107 @@ export function createKurashAnimationClips(): Record<KurashClipName, THREE.Anima
       [
         {
           time: 0,
-          hipsPos: [0.008, 0.905, 0],
+          hipsPos: [0.01, 0.902, 0],
           bones: mergePose({
-            mixamorigHips: [0, 0.08, 0],
-            mixamorigSpine: [0.14, -0.06, 0],
+            mixamorigHips: [0, 0.08, 0.02],
+            mixamorigSpine: [0.14, -0.06, -0.02],
             mixamorigSpine1: [0.11, -0.08, 0],
-            mixamorigLeftUpLeg: [-0.5, 0.06, 0.05],
-            mixamorigLeftLeg: [0.54, 0, 0],
-            mixamorigLeftFoot: [-0.04, 0, 0],
-            mixamorigRightUpLeg: [0.28, -0.06, -0.05],
-            mixamorigRightLeg: [0.34, 0, 0],
-            mixamorigRightFoot: [-0.4, 0, 0],
-            mixamorigRightToeBase: [-0.22, 0, 0],
-            mixamorigLeftArm: [0.28, -0.84, -0.44],
-            mixamorigLeftForeArm: [0, -1.28, 0.24],
-            mixamorigRightArm: [0.3, 1.04, 0.4],
+            mixamorigHead: [-0.1, 0.06, 0],
+            mixamorigLeftUpLeg: [-0.48, 0.06, 0.06],
+            mixamorigLeftLeg: [0.5, 0, 0],
+            mixamorigLeftFoot: [-0.08, 0, 0],
+            mixamorigLeftToeBase: [0.06, 0, 0],
+            mixamorigRightUpLeg: [0.28, -0.06, -0.06],
+            mixamorigRightLeg: [0.36, 0, 0],
+            mixamorigRightFoot: [-0.34, 0, 0],
+            mixamorigRightToeBase: [-0.26, 0, 0],
+            mixamorigLeftArm: [0.28, -0.84, -0.4],
+            mixamorigLeftForeArm: [0, -1.28, 0.22],
+            mixamorigRightArm: [0.3, 1.04, 0.38],
             mixamorigRightForeArm: [0, 1.32, -0.22],
           }),
         },
         {
           time: 0.21,
-          hipsPos: [0.016, 0.922, 0],
+          hipsPos: [0.018, 0.922, 0],
           bones: mergePose({
-            mixamorigHips: [0, 0, 0],
+            mixamorigHips: [0, 0, 0.01],
             mixamorigSpine: [0.12, 0, 0],
             mixamorigSpine1: [0.1, 0, 0],
+            mixamorigHead: [-0.08, 0, 0],
             mixamorigLeftUpLeg: [-0.18, 0.05, 0.05],
             mixamorigLeftLeg: [0.34, 0, 0],
             mixamorigLeftFoot: [-0.16, 0, 0],
-            mixamorigRightUpLeg: [-0.24, -0.05, -0.05],
+            mixamorigLeftToeBase: [0, 0, 0],
+            mixamorigRightUpLeg: [-0.26, -0.05, -0.05],
             mixamorigRightLeg: [0.84, 0, 0],
-            mixamorigRightFoot: [-0.36, 0, 0],
-            mixamorigLeftArm: [0.29, -0.92, -0.42],
-            mixamorigRightArm: [0.29, 0.94, 0.42],
+            mixamorigRightFoot: [-0.34, 0, 0],
+            mixamorigRightToeBase: [-0.1, 0, 0],
+            mixamorigLeftArm: [0.29, -0.92, -0.39],
+            mixamorigRightArm: [0.29, 0.94, 0.39],
           }),
         },
         {
           time: 0.42,
-          hipsPos: [-0.008, 0.905, 0],
+          hipsPos: [-0.01, 0.902, 0],
           bones: mergePose({
-            mixamorigHips: [0, -0.08, 0],
-            mixamorigSpine: [0.14, 0.06, 0],
+            mixamorigHips: [0, -0.08, -0.02],
+            mixamorigSpine: [0.14, 0.06, 0.02],
             mixamorigSpine1: [0.11, 0.08, 0],
-            mixamorigLeftUpLeg: [0.28, 0.06, 0.05],
-            mixamorigLeftLeg: [0.34, 0, 0],
-            mixamorigLeftFoot: [-0.4, 0, 0],
-            mixamorigLeftToeBase: [-0.22, 0, 0],
-            mixamorigRightUpLeg: [-0.5, -0.06, -0.05],
-            mixamorigRightLeg: [0.54, 0, 0],
-            mixamorigRightFoot: [-0.04, 0, 0],
-            mixamorigLeftArm: [0.3, -1.04, -0.4],
+            mixamorigHead: [-0.1, -0.06, 0],
+            mixamorigLeftUpLeg: [0.28, 0.06, 0.06],
+            mixamorigLeftLeg: [0.36, 0, 0],
+            mixamorigLeftFoot: [-0.34, 0, 0],
+            mixamorigLeftToeBase: [-0.26, 0, 0],
+            mixamorigRightUpLeg: [-0.48, -0.06, -0.06],
+            mixamorigRightLeg: [0.5, 0, 0],
+            mixamorigRightFoot: [-0.08, 0, 0],
+            mixamorigRightToeBase: [0.06, 0, 0],
+            mixamorigLeftArm: [0.3, -1.04, -0.38],
             mixamorigLeftForeArm: [0, -1.32, 0.22],
-            mixamorigRightArm: [0.28, 0.84, 0.44],
-            mixamorigRightForeArm: [0, 1.28, -0.24],
+            mixamorigRightArm: [0.28, 0.84, 0.4],
+            mixamorigRightForeArm: [0, 1.28, -0.22],
           }),
         },
         {
           time: 0.63,
-          hipsPos: [-0.016, 0.922, 0],
+          hipsPos: [-0.018, 0.922, 0],
           bones: mergePose({
-            mixamorigHips: [0, 0, 0],
+            mixamorigHips: [0, 0, -0.01],
             mixamorigSpine: [0.12, 0, 0],
             mixamorigSpine1: [0.1, 0, 0],
-            mixamorigLeftUpLeg: [-0.24, 0.05, 0.05],
+            mixamorigHead: [-0.08, 0, 0],
+            mixamorigLeftUpLeg: [-0.26, 0.05, 0.05],
             mixamorigLeftLeg: [0.84, 0, 0],
-            mixamorigLeftFoot: [-0.36, 0, 0],
+            mixamorigLeftFoot: [-0.34, 0, 0],
+            mixamorigLeftToeBase: [-0.1, 0, 0],
             mixamorigRightUpLeg: [-0.18, -0.05, -0.05],
             mixamorigRightLeg: [0.34, 0, 0],
             mixamorigRightFoot: [-0.16, 0, 0],
-            mixamorigLeftArm: [0.29, -0.94, -0.42],
-            mixamorigRightArm: [0.29, 0.92, 0.42],
+            mixamorigRightToeBase: [0, 0, 0],
+            mixamorigLeftArm: [0.29, -0.94, -0.39],
+            mixamorigRightArm: [0.29, 0.92, 0.39],
           }),
         },
         {
           time: 0.84,
-          hipsPos: [0.008, 0.905, 0],
+          hipsPos: [0.01, 0.902, 0],
           bones: mergePose({
-            mixamorigHips: [0, 0.08, 0],
-            mixamorigSpine: [0.14, -0.06, 0],
+            mixamorigHips: [0, 0.08, 0.02],
+            mixamorigSpine: [0.14, -0.06, -0.02],
             mixamorigSpine1: [0.11, -0.08, 0],
-            mixamorigLeftUpLeg: [-0.5, 0.06, 0.05],
-            mixamorigLeftLeg: [0.54, 0, 0],
-            mixamorigLeftFoot: [-0.04, 0, 0],
-            mixamorigRightUpLeg: [0.28, -0.06, -0.05],
-            mixamorigRightLeg: [0.34, 0, 0],
-            mixamorigRightFoot: [-0.4, 0, 0],
-            mixamorigRightToeBase: [-0.22, 0, 0],
-            mixamorigLeftArm: [0.28, -0.84, -0.44],
-            mixamorigLeftForeArm: [0, -1.28, 0.24],
-            mixamorigRightArm: [0.3, 1.04, 0.4],
+            mixamorigHead: [-0.1, 0.06, 0],
+            mixamorigLeftUpLeg: [-0.48, 0.06, 0.06],
+            mixamorigLeftLeg: [0.5, 0, 0],
+            mixamorigLeftFoot: [-0.08, 0, 0],
+            mixamorigLeftToeBase: [0.06, 0, 0],
+            mixamorigRightUpLeg: [0.28, -0.06, -0.06],
+            mixamorigRightLeg: [0.36, 0, 0],
+            mixamorigRightFoot: [-0.34, 0, 0],
+            mixamorigRightToeBase: [-0.26, 0, 0],
+            mixamorigLeftArm: [0.28, -0.84, -0.4],
+            mixamorigLeftForeArm: [0, -1.28, 0.22],
+            mixamorigRightArm: [0.3, 1.04, 0.38],
             mixamorigRightForeArm: [0, 1.32, -0.22],
           }),
         },
@@ -518,7 +728,7 @@ export function createKurashAnimationClips(): Record<KurashClipName, THREE.Anima
     ),
   );
 
-  // 4. Explosive Dash / Run (Yugurish — forward torso lean, high knee drive, crisp toe push-off)
+  // 4. Explosive Dash / Run (Yugurish — forward torso lean, athletic knee drive, crisp toe push-off)
   const run = buildClipFromFrames(
     'Running',
     0.54,
@@ -526,100 +736,111 @@ export function createKurashAnimationClips(): Record<KurashClipName, THREE.Anima
       [
         {
           time: 0,
-          hipsPos: [0, 0.905, 0],
+          hipsPos: [0.012, 0.902, 0],
           bones: mergePose({
-            mixamorigHips: [0, 0.12, 0],
-            mixamorigSpine: [0.22, -0.14, 0],
+            mixamorigHips: [0, 0.14, 0.03],
+            mixamorigSpine: [0.22, -0.14, -0.02],
             mixamorigSpine1: [0.18, -0.14, 0],
-            mixamorigLeftUpLeg: [-0.8, 0, 0.04],
-            mixamorigLeftLeg: [0.94, 0, 0],
-            mixamorigLeftFoot: [-0.14, 0, 0],
-            mixamorigRightUpLeg: [0.48, 0, -0.04],
-            mixamorigRightLeg: [0.56, 0, 0],
-            mixamorigRightFoot: [0.18, 0, 0],
-            mixamorigRightToeBase: [-0.28, 0, 0],
-            mixamorigLeftArm: [0.18, -0.48, -0.74],
-            mixamorigLeftForeArm: [0, -1.58, 0.14],
-            mixamorigRightArm: [0.18, 1.14, 0.66],
-            mixamorigRightForeArm: [0, 1.56, -0.14],
+            mixamorigHead: [-0.14, 0.12, 0],
+            mixamorigLeftUpLeg: [-0.78, 0, 0.04],
+            mixamorigLeftLeg: [0.88, 0, 0],
+            mixamorigLeftFoot: [-0.12, 0, 0],
+            mixamorigRightUpLeg: [0.5, 0, -0.04],
+            mixamorigRightLeg: [0.5, 0, 0],
+            mixamorigRightFoot: [0.2, 0, 0],
+            mixamorigRightToeBase: [-0.32, 0, 0],
+            mixamorigLeftShoulder: [0, -0.2, 0.06],
+            mixamorigLeftArm: [0.2, -0.52, -0.72],
+            mixamorigLeftForeArm: [0, -1.52, 0.14],
+            mixamorigRightShoulder: [0, 0.1, -0.06],
+            mixamorigRightArm: [0.2, 1.12, 0.64],
+            mixamorigRightForeArm: [0, 1.52, -0.14],
           }),
         },
         {
           time: 0.135,
-          hipsPos: [0, 0.945, 0],
+          hipsPos: [0.016, 0.946, 0],
           bones: mergePose({
             mixamorigHips: [0, 0, 0],
             mixamorigSpine: [0.22, 0, 0],
             mixamorigSpine1: [0.18, 0, 0],
+            mixamorigHead: [-0.14, 0, 0],
             mixamorigLeftUpLeg: [-0.2, 0, 0.04],
             mixamorigLeftLeg: [0.38, 0, 0],
             mixamorigLeftFoot: [-0.18, 0, 0],
-            mixamorigRightUpLeg: [-0.42, 0, -0.04],
+            mixamorigRightUpLeg: [-0.44, 0, -0.04],
             mixamorigRightLeg: [1.24, 0, 0],
-            mixamorigRightFoot: [-0.26, 0, 0],
-            mixamorigLeftArm: [0.2, -0.84, -0.68],
-            mixamorigLeftForeArm: [0, -1.52, 0.14],
-            mixamorigRightArm: [0.2, 0.84, 0.68],
-            mixamorigRightForeArm: [0, 1.52, -0.14],
+            mixamorigRightFoot: [-0.24, 0, 0],
+            mixamorigLeftArm: [0.2, -0.84, -0.66],
+            mixamorigLeftForeArm: [0, -1.48, 0.14],
+            mixamorigRightArm: [0.2, 0.84, 0.66],
+            mixamorigRightForeArm: [0, 1.48, -0.14],
           }),
         },
         {
           time: 0.27,
-          hipsPos: [0, 0.905, 0],
+          hipsPos: [-0.012, 0.902, 0],
           bones: mergePose({
-            mixamorigHips: [0, -0.12, 0],
-            mixamorigSpine: [0.22, 0.14, 0],
+            mixamorigHips: [0, -0.14, -0.03],
+            mixamorigSpine: [0.22, 0.14, 0.02],
             mixamorigSpine1: [0.18, 0.14, 0],
-            mixamorigLeftUpLeg: [0.48, 0, 0.04],
-            mixamorigLeftLeg: [0.56, 0, 0],
-            mixamorigLeftFoot: [0.18, 0, 0],
-            mixamorigLeftToeBase: [-0.28, 0, 0],
-            mixamorigRightUpLeg: [-0.8, 0, -0.04],
-            mixamorigRightLeg: [0.94, 0, 0],
-            mixamorigRightFoot: [-0.14, 0, 0],
-            mixamorigLeftArm: [0.18, -1.14, -0.66],
-            mixamorigLeftForeArm: [0, -1.56, 0.14],
-            mixamorigRightArm: [0.18, 0.48, 0.74],
-            mixamorigRightForeArm: [0, 1.58, -0.14],
-          }),
-        },
-        {
-          time: 0.405,
-          hipsPos: [0, 0.945, 0],
-          bones: mergePose({
-            mixamorigHips: [0, 0, 0],
-            mixamorigSpine: [0.22, 0, 0],
-            mixamorigSpine1: [0.18, 0, 0],
-            mixamorigLeftUpLeg: [-0.42, 0, 0.04],
-            mixamorigLeftLeg: [1.24, 0, 0],
-            mixamorigLeftFoot: [-0.26, 0, 0],
-            mixamorigRightUpLeg: [-0.2, 0, -0.04],
-            mixamorigRightLeg: [0.38, 0, 0],
-            mixamorigRightFoot: [-0.18, 0, 0],
-            mixamorigLeftArm: [0.2, -0.84, -0.68],
+            mixamorigHead: [-0.14, -0.12, 0],
+            mixamorigLeftUpLeg: [0.5, 0, 0.04],
+            mixamorigLeftLeg: [0.5, 0, 0],
+            mixamorigLeftFoot: [0.2, 0, 0],
+            mixamorigLeftToeBase: [-0.32, 0, 0],
+            mixamorigRightUpLeg: [-0.78, 0, -0.04],
+            mixamorigRightLeg: [0.88, 0, 0],
+            mixamorigRightFoot: [-0.12, 0, 0],
+            mixamorigLeftShoulder: [0, -0.1, 0.06],
+            mixamorigLeftArm: [0.2, -1.12, -0.64],
             mixamorigLeftForeArm: [0, -1.52, 0.14],
-            mixamorigRightArm: [0.2, 0.84, 0.68],
+            mixamorigRightShoulder: [0, 0.2, -0.06],
+            mixamorigRightArm: [0.2, 0.52, 0.72],
             mixamorigRightForeArm: [0, 1.52, -0.14],
           }),
         },
         {
-          time: 0.54,
-          hipsPos: [0, 0.905, 0],
+          time: 0.405,
+          hipsPos: [-0.016, 0.946, 0],
           bones: mergePose({
-            mixamorigHips: [0, 0.12, 0],
-            mixamorigSpine: [0.22, -0.14, 0],
+            mixamorigHips: [0, 0, 0],
+            mixamorigSpine: [0.22, 0, 0],
+            mixamorigSpine1: [0.18, 0, 0],
+            mixamorigHead: [-0.14, 0, 0],
+            mixamorigLeftUpLeg: [-0.44, 0, 0.04],
+            mixamorigLeftLeg: [1.24, 0, 0],
+            mixamorigLeftFoot: [-0.24, 0, 0],
+            mixamorigRightUpLeg: [-0.2, 0, -0.04],
+            mixamorigRightLeg: [0.38, 0, 0],
+            mixamorigRightFoot: [-0.18, 0, 0],
+            mixamorigLeftArm: [0.2, -0.84, -0.66],
+            mixamorigLeftForeArm: [0, -1.48, 0.14],
+            mixamorigRightArm: [0.2, 0.84, 0.66],
+            mixamorigRightForeArm: [0, 1.48, -0.14],
+          }),
+        },
+        {
+          time: 0.54,
+          hipsPos: [0.012, 0.902, 0],
+          bones: mergePose({
+            mixamorigHips: [0, 0.14, 0.03],
+            mixamorigSpine: [0.22, -0.14, -0.02],
             mixamorigSpine1: [0.18, -0.14, 0],
-            mixamorigLeftUpLeg: [-0.8, 0, 0.04],
-            mixamorigLeftLeg: [0.94, 0, 0],
-            mixamorigLeftFoot: [-0.14, 0, 0],
-            mixamorigRightUpLeg: [0.48, 0, -0.04],
-            mixamorigRightLeg: [0.56, 0, 0],
-            mixamorigRightFoot: [0.18, 0, 0],
-            mixamorigRightToeBase: [-0.28, 0, 0],
-            mixamorigLeftArm: [0.18, -0.48, -0.74],
-            mixamorigLeftForeArm: [0, -1.58, 0.14],
-            mixamorigRightArm: [0.18, 1.14, 0.66],
-            mixamorigRightForeArm: [0, 1.56, -0.14],
+            mixamorigHead: [-0.14, 0.12, 0],
+            mixamorigLeftUpLeg: [-0.78, 0, 0.04],
+            mixamorigLeftLeg: [0.88, 0, 0],
+            mixamorigLeftFoot: [-0.12, 0, 0],
+            mixamorigRightUpLeg: [0.5, 0, -0.04],
+            mixamorigRightLeg: [0.5, 0, 0],
+            mixamorigRightFoot: [0.2, 0, 0],
+            mixamorigRightToeBase: [-0.32, 0, 0],
+            mixamorigLeftShoulder: [0, -0.2, 0.06],
+            mixamorigLeftArm: [0.2, -0.52, -0.72],
+            mixamorigLeftForeArm: [0, -1.52, 0.14],
+            mixamorigRightShoulder: [0, 0.1, -0.06],
+            mixamorigRightArm: [0.2, 1.12, 0.64],
+            mixamorigRightForeArm: [0, 1.52, -0.14],
           }),
         },
       ],
@@ -1133,10 +1354,10 @@ export function createKurashAnimationClips(): Record<KurashClipName, THREE.Anima
         { time: 0, hipsPos: [0, 0.89, 0.04], bones: STANCE_BASE },
         {
           // Phase 1 Kuzushi: snappy collar pull upward onto opponent's toes + backstep turn starts
-          time: 0.17,
+          time: 0.16,
           hipsPos: [0, 0.86, 0.07],
           bones: mergePose({
-            mixamorigHips: [0, -1.18, 0],
+            mixamorigHips: [0, -1.08, 0],
             mixamorigSpine: [0.18, -0.2, 0],
             mixamorigRightShoulder: [0, 0.24, -0.04],
             mixamorigRightArm: [0.2, 1.28, 0.18],
@@ -1149,6 +1370,28 @@ export function createKurashAnimationClips(): Record<KurashClipName, THREE.Anima
             mixamorigRightUpLeg: [-0.56, 0, -0.08],
             mixamorigRightLeg: [0.96, 0, 0],
             mixamorigRightFoot: [-0.4, 0, 0],
+          }),
+        },
+        {
+          // Smooth mid-pivot rotation keeping shoulder tucked under arm
+          time: 0.27,
+          hipsPos: [0, 0.77, 0.08],
+          bones: mergePose({
+            mixamorigHips: [0, -2.08, 0],
+            mixamorigSpine: [0.29, -0.18, 0],
+            mixamorigSpine1: [0.24, -0.15, 0],
+            mixamorigHead: [-0.14, -0.14, 0],
+            mixamorigRightShoulder: [0, 0.26, -0.02],
+            mixamorigRightArm: [0.21, 1.27, 0],
+            mixamorigRightForeArm: [0, 1.56, 0],
+            mixamorigLeftArm: [0.19, -1.26, -0.24],
+            mixamorigLeftForeArm: [0, -1.28, 0],
+            mixamorigLeftUpLeg: [-0.86, 0, 0.09],
+            mixamorigLeftLeg: [1.44, 0, 0],
+            mixamorigLeftFoot: [-0.58, 0, 0],
+            mixamorigRightUpLeg: [-0.8, 0, -0.09],
+            mixamorigRightLeg: [1.36, 0, 0],
+            mixamorigRightFoot: [-0.56, 0, 0],
           }),
         },
         {
@@ -1216,14 +1459,25 @@ export function createKurashAnimationClips(): Record<KurashClipName, THREE.Anima
           }),
         },
         {
-          // Phase 5 Zanshin unwind
-          time: 1.12,
-          hipsPos: [0, 0.89, 0.07],
+          // Phase 5 Zanshin unwind (smooth intermediate step back toward stance)
+          time: 1.06,
+          hipsPos: [0, 0.88, 0.09],
           bones: mergePose({
-            mixamorigHips: [0, -1.55, 0],
-            mixamorigSpine: [0.28, 0.2, 0],
-            mixamorigRightArm: [0.2, 1.15, 0.4],
-            mixamorigLeftArm: [0.16, -0.98, -0.48],
+            mixamorigHips: [0, -2.06, 0],
+            mixamorigSpine: [0.44, 0.14, 0.04],
+            mixamorigSpine1: [0.32, 0.1, 0],
+            mixamorigRightArm: [0.26, 1.28, 0.42],
+            mixamorigLeftArm: [0.22, -1.14, -0.36],
+          }),
+        },
+        {
+          time: 1.19,
+          hipsPos: [0, 0.9, 0.04],
+          bones: mergePose({
+            mixamorigHips: [0, -1.02, 0],
+            mixamorigSpine: [0.2, 0.14, 0],
+            mixamorigRightArm: [0.24, 1.08, 0.36],
+            mixamorigLeftArm: [0.22, -0.96, -0.38],
           }),
         },
         { time: 1.32, hipsPos: [0, 0.915, 0], bones: STANCE_BASE },
@@ -2246,8 +2500,8 @@ export function createKurashAnimationClips(): Record<KurashClipName, THREE.Anima
   const usul = hip_throw.clone();
   usul.name = 'Usul';
 
-  // 19. Falling Forward: tucked overhead somersault (+0.32 -> +1.62 -> +3.18 -> +4.68 -> +4.80 == -1.48)
-  // High tucked core keeps head & chest cleanly above attacker's bent back/shoulder, slamming at t=0.76
+  // 19. Falling Forward: dense tucked overhead somersault (+0.32 -> ... -> +4.80 == -1.48)
+  // Smooth dense pitch progression keeps shoulder/hip roll clean around PI and slams at t=0.76
   const falling_forward = buildClipFromFrames(
     'FallingForward',
     1.0,
@@ -2266,43 +2520,77 @@ export function createKurashAnimationClips(): Record<KurashClipName, THREE.Anima
           }),
         },
         {
-          // Tight tuck riding up onto & over attacker's back/shoulder
-          time: 0.24,
-          hipsPos: [0, 0.99, 0],
+          // Initial off-balance load onto thrower's shoulder/hip
+          time: 0.14,
+          hipsPos: [0, 0.94, 0],
           bones: mergePose({
-            mixamorigHips: [1.62, 0, 0.12],
-            mixamorigSpine: [0.46, 0, 0],
-            mixamorigSpine1: [0.32, 0, 0],
-            mixamorigHead: [0.44, 0, 0],
-            mixamorigLeftArm: [0.22, -0.5, -0.35],
-            mixamorigRightArm: [0.22, 0.5, 0.35],
-            mixamorigLeftUpLeg: [-1.22, 0, 0.12],
-            mixamorigLeftLeg: [1.66, 0, 0],
-            mixamorigRightUpLeg: [-1.1, 0, -0.12],
-            mixamorigRightLeg: [1.54, 0, 0],
+            mixamorigHips: [0.98, 0, 0.04],
+            mixamorigSpine: [0.42, 0, 0],
+            mixamorigSpine1: [0.3, 0, 0],
+            mixamorigHead: [0.38, 0, 0],
+            mixamorigLeftArm: [0.22, -0.78, -0.35],
+            mixamorigRightArm: [0.22, 0.78, 0.35],
+            mixamorigLeftUpLeg: [-0.88, 0, 0.1],
+            mixamorigLeftLeg: [1.26, 0, 0],
+            mixamorigRightUpLeg: [-0.76, 0, -0.1],
+            mixamorigRightLeg: [1.14, 0, 0],
+          }),
+        },
+        {
+          // Tight tuck riding up onto & over attacker's back/shoulder
+          time: 0.28,
+          hipsPos: [0, 0.97, 0],
+          bones: mergePose({
+            mixamorigHips: [1.82, 0, 0.06],
+            mixamorigSpine: [0.48, 0, 0],
+            mixamorigSpine1: [0.34, 0, 0],
+            mixamorigHead: [0.46, 0, 0],
+            mixamorigLeftArm: [0.22, -0.46, -0.38],
+            mixamorigRightArm: [0.22, 0.46, 0.38],
+            mixamorigLeftUpLeg: [-1.24, 0, 0.12],
+            mixamorigLeftLeg: [1.72, 0, 0],
+            mixamorigRightUpLeg: [-1.14, 0, -0.12],
+            mixamorigRightLeg: [1.6, 0, 0],
           }),
         },
         {
           // Inverted apex cleanly OVER shoulder/hip
-          time: 0.48,
-          hipsPos: [0, 1.04, 0],
+          time: 0.44,
+          hipsPos: [0, 0.98, 0],
           bones: mergePose({
-            mixamorigHips: [3.18, 0, 0.12],
+            mixamorigHips: [2.78, 0, 0.06],
             mixamorigSpine: [0.5, 0, 0],
             mixamorigSpine1: [0.36, 0, 0],
             mixamorigHead: [0.48, 0, 0],
-            mixamorigLeftArm: [0.18, -0.35, -0.52],
-            mixamorigRightArm: [0.18, 0.35, 0.52],
-            mixamorigLeftUpLeg: [-0.94, 0, 0.12],
-            mixamorigLeftLeg: [1.38, 0, 0],
-            mixamorigRightUpLeg: [-0.84, 0, -0.12],
-            mixamorigRightLeg: [1.26, 0, 0],
+            mixamorigLeftArm: [0.18, -0.35, -0.5],
+            mixamorigRightArm: [0.18, 0.35, 0.5],
+            mixamorigLeftUpLeg: [-1.06, 0, 0.12],
+            mixamorigLeftLeg: [1.5, 0, 0],
+            mixamorigRightUpLeg: [-0.94, 0, -0.12],
+            mixamorigRightLeg: [1.38, 0, 0],
+          }),
+        },
+        {
+          // Whipping legs over past vertical into downward drop
+          time: 0.6,
+          hipsPos: [0, 0.72, 0],
+          bones: mergePose({
+            mixamorigHips: [3.76, 0, 0.07],
+            mixamorigSpine: [0.34, 0, 0],
+            mixamorigSpine1: [0.22, 0, 0],
+            mixamorigHead: [0.44, 0, 0],
+            mixamorigLeftArm: [0.12, -0.3, -0.84],
+            mixamorigRightArm: [0.12, 0.3, 0.84],
+            mixamorigLeftUpLeg: [-0.68, 0, 0.12],
+            mixamorigLeftLeg: [0.92, 0, 0],
+            mixamorigRightUpLeg: [-0.58, 0, -0.12],
+            mixamorigRightLeg: [0.8, 0, 0],
           }),
         },
         {
           // Crisp Ukemi breakfall slap onto upper back at u=1.0 (t=0.76)
           time: 0.76,
-          hipsPos: [0, 0.26, 0],
+          hipsPos: [0, 0.24, 0],
           bones: mergePose({
             mixamorigHips: [4.68, 0, 0.08],
             mixamorigSpine: [0.18, 0, 0],
@@ -2311,10 +2599,10 @@ export function createKurashAnimationClips(): Record<KurashClipName, THREE.Anima
             mixamorigLeftForeArm: [0, -0.2, 0],
             mixamorigRightArm: [0.06, 0.26, 1.14],
             mixamorigRightForeArm: [0, 0.2, 0],
-            mixamorigLeftUpLeg: [-0.38, 0, 0.12],
-            mixamorigLeftLeg: [0.48, 0, 0],
-            mixamorigRightUpLeg: [-0.3, 0, -0.12],
-            mixamorigRightLeg: [0.38, 0, 0],
+            mixamorigLeftUpLeg: [-0.36, 0, 0.12],
+            mixamorigLeftLeg: [0.46, 0, 0],
+            mixamorigRightUpLeg: [-0.28, 0, -0.12],
+            mixamorigRightLeg: [0.36, 0, 0],
           }),
         },
         {
@@ -2339,7 +2627,7 @@ export function createKurashAnimationClips(): Record<KurashClipName, THREE.Anima
       ],
       { snapFeet: false },
     ),
-    false,
+    true,
   );
 
   // 20. Falling Backward (legs swept UP cleanly in air, slamming at t=0.74 with crisp ukemi bounce)
@@ -2363,25 +2651,41 @@ export function createKurashAnimationClips(): Record<KurashClipName, THREE.Anima
           }),
         },
         {
-          // Mid-air leg-kick upward as legs are swept out from underneath
-          time: 0.28,
-          hipsPos: [0, 0.78, 0],
+          // Sudden leg kick out & backward shoulder drop
+          time: 0.16,
+          hipsPos: [0, 0.85, 0],
           bones: mergePose({
-            mixamorigHips: [-1.14, 0, -0.1],
+            mixamorigHips: [-0.66, 0, -0.06],
+            mixamorigSpine: [-0.04, 0, 0],
+            mixamorigHead: [0.38, 0, 0],
+            mixamorigLeftArm: [0.16, -0.52, -0.66],
+            mixamorigRightArm: [0.16, 0.52, 0.66],
+            mixamorigLeftUpLeg: [-0.88, 0, 0.12],
+            mixamorigLeftLeg: [0.48, 0, 0],
+            mixamorigRightUpLeg: [-0.76, 0, -0.12],
+            mixamorigRightLeg: [0.42, 0, 0],
+          }),
+        },
+        {
+          // Mid-air leg-kick upward as legs are swept out from underneath
+          time: 0.32,
+          hipsPos: [0, 0.72, 0],
+          bones: mergePose({
+            mixamorigHips: [-1.18, 0, -0.08],
             mixamorigSpine: [0.22, 0, 0],
             mixamorigHead: [0.46, 0, 0],
-            mixamorigLeftArm: [0.14, -0.36, -0.78],
-            mixamorigRightArm: [0.14, 0.36, 0.78],
-            mixamorigLeftUpLeg: [-1.06, 0, 0.14],
-            mixamorigLeftLeg: [0.34, 0, 0],
-            mixamorigRightUpLeg: [-0.92, 0, -0.14],
+            mixamorigLeftArm: [0.14, -0.36, -0.8],
+            mixamorigRightArm: [0.14, 0.36, 0.8],
+            mixamorigLeftUpLeg: [-1.08, 0, 0.14],
+            mixamorigLeftLeg: [0.32, 0, 0],
+            mixamorigRightUpLeg: [-0.94, 0, -0.14],
             mixamorigRightLeg: [0.28, 0, 0],
           }),
         },
         {
           // Steep airborne drop arms braced for ukemi slap
           time: 0.52,
-          hipsPos: [0, 0.48, 0],
+          hipsPos: [0, 0.46, 0],
           bones: mergePose({
             mixamorigHips: [-1.36, 0, 0.04],
             mixamorigSpine: [0.2, 0, 0],
@@ -2428,7 +2732,7 @@ export function createKurashAnimationClips(): Record<KurashClipName, THREE.Anima
       ],
       { snapFeet: false },
     ),
-    false,
+    true,
   );
 
   const thrown = falling_backward.clone();

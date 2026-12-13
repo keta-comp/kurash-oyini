@@ -11,6 +11,7 @@ import { ProfileScreen } from './components/ProfileScreen';
 import { ResultScreen } from './components/ResultScreen';
 import { TitleScreen } from './components/TitleScreen';
 import { TournamentScreen } from './components/TournamentScreen';
+import { TrainingDemoId, TrainingScreen } from './components/TrainingScreen';
 import { VsScreen } from './components/VsScreen';
 import { ACHIEVEMENTS, FIGHTERS, getFighterById, OUTFITS } from './data/gameData';
 import {
@@ -350,7 +351,7 @@ export default function App() {
       const engine = engineRef.current;
       if (!engine) return;
       const s = saveRef.current;
-      if (screenRef.current === 'combat') {
+      if (screenRef.current === 'combat' || screenRef.current === 'training') {
         engine.refreshActiveRigModels(s.equippedOutfitId);
       } else {
         engine.setShowcaseFighters(
@@ -587,6 +588,20 @@ export default function App() {
     setScreen('combat');
   }, [p2FighterId]);
 
+  const startTrainingMode = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const s = saveRef.current;
+    const partnerId = FIGHTERS.find((f) => f.id !== s.selectedFighterId)?.id ?? 'bolat';
+    engine.startTraining({
+      p1Id: s.selectedFighterId,
+      p2Id: partnerId,
+      equippedOutfitId: s.equippedOutfitId,
+      arenaId: s.selectedArenaId,
+    });
+    setScreen('training');
+  }, []);
+
   const handleToggleSound = () => {
     updateSave((prev) => ({
       ...prev,
@@ -751,6 +766,7 @@ export default function App() {
             setTournament(buildInitialTournament(save.selectedFighterId));
             setScreen('tournament');
           }}
+          onStartTraining={startTrainingMode}
         />
       )}
 
@@ -776,6 +792,7 @@ export default function App() {
               setScreen('fighters');
             }
           }}
+          onStartTraining={startTrainingMode}
         />
       )}
 
@@ -1078,6 +1095,23 @@ export default function App() {
             if (gameMode === 'online') {
               void cleanupOnlineSession();
             }
+            setScreen('title');
+          }}
+        />
+      )}
+
+      {screen === 'training' && (
+        <TrainingScreen
+          soundEnabled={save.settings.soundEnabled}
+          callouts={callouts}
+          onToggleSound={handleToggleSound}
+          onTriggerDemo={(demoId: TrainingDemoId) => {
+            engineRef.current?.triggerTrainingDemo(demoId);
+          }}
+          onResetPositions={() => engineRef.current?.resetTrainingPositions()}
+          onSpeedChange={(scale) => engineRef.current?.setTrainingSpeed(scale)}
+          onBack={() => {
+            engineRef.current?.setTrainingSpeed(1);
             setScreen('title');
           }}
         />

@@ -6,6 +6,7 @@ export type ScreenId =
   | 'arenas'
   | 'vs'
   | 'combat'
+  | 'training'
   | 'tournament'
   | 'result'
   | 'profile';

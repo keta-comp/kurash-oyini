@@ -28,6 +28,7 @@ export type EngineCameraMode =
   | 'arena_preview'
   | 'vs'
   | 'combat'
+  | 'training'
   | 'result';
 
 interface ActorState {
@@ -230,6 +231,8 @@ export class KuresEngine {
   private hitstopTimer = 0;
   private shakeIntensity = 0;
   private throwCamZoom = 0;
+  private isTrainingMode = false;
+  private trainingTimeScale: 0.5 | 1 = 1;
 
   // Synchronized Grappling & Selected Technique
   private grapple: GrappleSession | null = null;
@@ -408,8 +411,8 @@ export class KuresEngine {
   }
 
   private computeResponsiveFov(aspect: number): number {
-    if (aspect >= 1.05) return 46;
-    return THREE.MathUtils.clamp(46 + (1.05 - aspect) * 24, 46, 62);
+    if (aspect >= 1.05) return 41;
+    return THREE.MathUtils.clamp(41 + (1.05 - aspect) * 20, 41, 56);
   }
 
   private scheduleNextFrame(): void {
@@ -463,7 +466,12 @@ export class KuresEngine {
     const code = e.code;
     const wasHeld = this.heldKeys.has(code);
     this.heldKeys.add(code);
-    if (this.cameraMode !== 'combat' || this.paused || this.phase !== 'fighting' || wasHeld) {
+    if (
+      (this.cameraMode !== 'combat' && this.cameraMode !== 'training') ||
+      this.paused ||
+      this.phase !== 'fighting' ||
+      wasHeld
+    ) {
       return;
     }
 
@@ -909,10 +917,10 @@ export class KuresEngine {
       this.p2.rig.setWireframe(false);
       this.p1.rig.root.visible = true;
       this.p2.rig.root.visible = true;
-      this.p1.rig.root.position.set(-1.35, 0, 0.4);
-      this.p1.rig.root.rotation.y = Math.PI * 0.42;
-      this.p2.rig.root.position.set(1.35, 0, 0.4);
-      this.p2.rig.root.rotation.y = -Math.PI * 0.42;
+      this.p1.rig.root.position.set(-1.08, 0, 0.35);
+      this.p1.rig.root.rotation.y = Math.PI * 0.4;
+      this.p2.rig.root.position.set(1.08, 0, 0.35);
+      this.p2.rig.root.rotation.y = -Math.PI * 0.4;
     } else if (this.cameraMode === 'result') {
       this.p1.rig.setWireframe(false);
       this.p2.rig.setWireframe(false);
@@ -929,6 +937,10 @@ export class KuresEngine {
 
   public setCameraMode(mode: EngineCameraMode): void {
     this.cameraMode = mode;
+    this.isTrainingMode = mode === 'training';
+    if (!this.isTrainingMode) {
+      this.trainingTimeScale = 1;
+    }
     this.pedestalGroup.visible = mode === 'pedestal';
     if (this.arenaHandle) {
       this.arenaHandle.group.visible = mode !== 'pedestal';
@@ -936,6 +948,168 @@ export class KuresEngine {
     this.telegraphRing.visible = false;
     this.impactRing.visible = false;
     this.syncShowcasePositions();
+  }
+
+  public startTraining(params: {
+    p1Id: string;
+    p2Id: string;
+    equippedOutfitId: string | null;
+    arenaId: ArenaId;
+  }): void {
+    this.setArena(params.arenaId);
+    this.gameMode = 'ai';
+    this.onlineRole = 'none';
+    this.difficulty = 'easy';
+    this.roundSeconds = 999;
+    this.isTrainingMode = true;
+    this.trainingTimeScale = 1;
+
+    this.setShowcaseFighters(params.p1Id, params.p2Id, params.equippedOutfitId);
+    this.cameraMode = 'training';
+    this.pedestalGroup.visible = false;
+    if (this.arenaHandle) this.arenaHandle.group.visible = true;
+
+    this.round = 1;
+    this.maxRounds = 1;
+    this.paused = false;
+    this.hitstopTimer = 0;
+    this.shakeIntensity = 0;
+    this.throwCamZoom = 0;
+    this.grapple = null;
+    this.matchElapsed = 0;
+
+    this.resetTrainingPositions();
+  }
+
+  public setTrainingSpeed(scale: 0.5 | 1): void {
+    this.trainingTimeScale = scale;
+  }
+
+  public resetTrainingPositions(): void {
+    if (!this.p1 || !this.p2) return;
+    this.grapple = null;
+    this.throwCamZoom = 0;
+    this.hitstopTimer = 0;
+    this.shakeIntensity = 0;
+    this.impactRing.visible = false;
+    this.telegraphRing.visible = false;
+
+    for (const [actor, x, yaw] of [
+      [this.p1, -0.82, Math.PI / 2],
+      [this.p2, 0.82, -Math.PI / 2],
+    ] as const) {
+      actor.x = x;
+      actor.y = 0;
+      actor.z = 0;
+      actor.vx = 0;
+      actor.vy = 0;
+      actor.vz = 0;
+      actor.yaw = yaw;
+      actor.hp = actor.maxHp;
+      actor.stamina = actor.maxStamina;
+      actor.balance = actor.maxBalance;
+      actor.usul = 100;
+      actor.score = 0;
+      actor.roundsWon = 0;
+      actor.action = 'idle';
+      actor.actionTimer = 0;
+      actor.stunTimer = 0;
+      actor.groundedTimer = 0;
+      actor.invulnTimer = 0;
+      actor.hitFlash = 0;
+      actor.rig.setHitFlash(0);
+      actor.rig.root.position.set(x, 0, 0);
+      actor.rig.root.rotation.y = yaw;
+      actor.rig.playAction('idle', { forceRestart: true, fadeDuration: 0.08 });
+    }
+
+    this.timeRemaining = 999;
+    this.phase = 'fighting';
+    this.phaseTimer = 0;
+    this.bannerText = null;
+    this.pushHudSnapshot(true);
+  }
+
+  public triggerTrainingDemo(
+    target: WrestlingTechniqueId | 'siltash' | 'chalish' | 'ushlash',
+  ): boolean {
+    if (!this.isTrainingMode || !this.p1 || !this.p2) return false;
+    this.paused = false;
+    this.grapple = null;
+    this.hitstopTimer = 0;
+    this.throwCamZoom = 0;
+    this.impactRing.visible = false;
+    this.telegraphRing.visible = false;
+
+    // Position both wrestlers face-to-face at arena center so every throw lands cleanly on the mat
+    this.p1.x = -0.34;
+    this.p1.y = 0;
+    this.p1.z = 0;
+    this.p1.vx = 0;
+    this.p1.vz = 0;
+    this.p1.vy = 0;
+    this.p1.yaw = Math.PI / 2;
+    this.p1.hp = this.p1.maxHp;
+    this.p1.stamina = this.p1.maxStamina;
+    this.p1.balance = this.p1.maxBalance;
+    this.p1.usul = 100;
+    this.p1.stunTimer = 0;
+    this.p1.groundedTimer = 0;
+    this.p1.invulnTimer = 0;
+    this.p1.hitFlash = 0;
+    this.p1.action = 'idle';
+    this.p1.actionTimer = 0;
+    this.p1.rig.setHitFlash(0);
+    this.p1.rig.root.position.set(this.p1.x, 0, 0);
+    this.p1.rig.root.rotation.y = this.p1.yaw;
+
+    this.p2.x = 0.34;
+    this.p2.y = 0;
+    this.p2.z = 0;
+    this.p2.vx = 0;
+    this.p2.vz = 0;
+    this.p2.vy = 0;
+    this.p2.yaw = -Math.PI / 2;
+    this.p2.hp = this.p2.maxHp;
+    this.p2.stamina = this.p2.maxStamina;
+    this.p2.balance = 42;
+    this.p2.stunTimer = 0;
+    this.p2.groundedTimer = 0;
+    this.p2.invulnTimer = 0;
+    this.p2.hitFlash = 0;
+    this.p2.action = 'idle';
+    this.p2.actionTimer = 0;
+    this.p2.rig.setHitFlash(0);
+    this.p2.rig.root.position.set(this.p2.x, 0, 0);
+    this.p2.rig.root.rotation.y = this.p2.yaw;
+
+    if (target === 'siltash') {
+      this.p2.balance = 44;
+      this.p2.rig.playAction('idle', { fadeDuration: 0.05 });
+      const ok = this.startAction(this.p1, 'zarba');
+      this.pushHudSnapshot(true);
+      return ok;
+    }
+
+    if (target === 'chalish') {
+      this.p2.balance = 46;
+      this.p2.rig.playAction('idle', { fadeDuration: 0.05 });
+      const ok = this.startAction(this.p1, 'tepish');
+      this.pushHudSnapshot(true);
+      return ok;
+    }
+
+    if (target === 'ushlash') {
+      this.p2.balance = 80;
+      this.enterGrapple(this.p1, this.p2, true);
+      return true;
+    }
+
+    this.selectedTechniqueId = target;
+    this.enterGrapple(this.p1, this.p2, false);
+    const ok = this.triggerWrestlingTechnique(1, target);
+    this.pushHudSnapshot(true);
+    return ok;
   }
 
   public startMatch(params: {
@@ -948,6 +1122,8 @@ export class KuresEngine {
     roundSeconds: number;
     onlineRole?: OnlineRole;
   }): void {
+    this.isTrainingMode = false;
+    this.trainingTimeScale = 1;
     this.setArena(params.arenaId);
     this.gameMode = params.gameMode;
     this.onlineRole = params.gameMode === 'online' ? (params.onlineRole ?? 'host') : 'none';
@@ -1000,8 +1176,8 @@ export class KuresEngine {
     this.impactRing.visible = false;
 
     for (const [actor, x, yaw] of [
-      [this.p1, -2.0, Math.PI / 2],
-      [this.p2, 2.0, -Math.PI / 2],
+      [this.p1, -1.55, Math.PI / 2],
+      [this.p2, 1.55, -Math.PI / 2],
     ] as const) {
       actor.x = x;
       actor.y = 0;
@@ -1023,6 +1199,7 @@ export class KuresEngine {
       actor.hitFlash = 0;
       actor.rig.root.position.set(x, 0, 0);
       actor.rig.root.rotation.y = yaw;
+      actor.rig.modelGroup.rotation.set(0, 0, 0);
     }
 
     this.timeRemaining = this.roundSeconds;
@@ -1053,7 +1230,13 @@ export class KuresEngine {
   }
 
   public triggerPlayerAction(slot: 1 | 2, action: CombatActionType): void {
-    if (this.cameraMode !== 'combat' || this.paused || this.phase !== 'fighting') return;
+    if (
+      (this.cameraMode !== 'combat' && this.cameraMode !== 'training') ||
+      this.paused ||
+      this.phase !== 'fighting'
+    ) {
+      return;
+    }
 
     if (this.onlineRole === 'guest') {
       const mv = this.readP1Input();
@@ -1162,7 +1345,13 @@ export class KuresEngine {
   }
 
   public triggerWrestlingTechnique(slot: 1 | 2, techniqueId: WrestlingTechniqueId): boolean {
-    if (this.cameraMode !== 'combat' || this.paused || this.phase !== 'fighting') return false;
+    if (
+      (this.cameraMode !== 'combat' && this.cameraMode !== 'training') ||
+      this.paused ||
+      this.phase !== 'fighting'
+    ) {
+      return false;
+    }
 
     if (this.onlineRole === 'guest') {
       this.selectedTechniqueId = techniqueId;
@@ -1240,8 +1429,10 @@ export class KuresEngine {
     attacker.actionDuration = tech.duration / fatiguedScale;
     attacker.rig.playAction(tech.animClip, { forceRestart: true, speedScale: fatiguedScale, fadeDuration: 0.08 });
 
+    const kuzushiDur = Math.max(0.16, tech.commitTime * (tech.duration / fatiguedScale));
+    const hitScale = Math.min(1.0, 0.28 / kuzushiDur);
     defender.action = 'hit';
-    defender.rig.playAction('hit', { forceRestart: true, fadeDuration: 0.07 });
+    defender.rig.playAction('hit', { forceRestart: true, fadeDuration: 0.07, speedScale: hitScale });
     soundEngine.playWhoosh(210);
     this.pushHudSnapshot(true);
     return true;
@@ -1427,12 +1618,20 @@ export class KuresEngine {
     defender.action = reversalTech.animClip;
     defender.actionTimer = reversalTech.duration * reversalTech.commitTime;
     defender.actionDuration = reversalTech.duration;
-    defender.rig.playAction(reversalTech.animClip, { forceRestart: true });
+    defender.rig.playAction(reversalTech.animClip, { forceRestart: true, fadeDuration: 0.06 });
+    defender.rig.mixer.update(reversalTech.duration * reversalTech.commitTime);
 
+    const revKakeDur = Math.max(0.18, (reversalTech.impactTime - reversalTech.commitTime) * reversalTech.duration);
+    const revFallRatio = reversalTech.defenderFallClip === 'falling_forward' ? 0.76 : 0.74;
+    const revFallScale = revFallRatio / revKakeDur;
     attacker.action = reversalTech.defenderFallClip;
     attacker.actionTimer = 0;
-    attacker.actionDuration = 1.0;
-    attacker.rig.playAction(reversalTech.defenderFallClip, { forceRestart: true });
+    attacker.actionDuration = 1 / revFallScale;
+    attacker.rig.playAction(reversalTech.defenderFallClip, {
+      forceRestart: true,
+      fadeDuration: 0.06,
+      speedScale: revFallScale,
+    });
 
     soundEngine.playCounterClang();
     soundEngine.playThrowWhoosh();
@@ -1558,12 +1757,13 @@ export class KuresEngine {
         this.arenaHandle.update(this.elapsedTime);
       }
 
-      if (this.cameraMode === 'combat') {
-        this.updateCombat(dt);
+      if (this.cameraMode === 'combat' || this.cameraMode === 'training') {
+        const simDt = this.isTrainingMode ? dt * this.trainingTimeScale : dt;
+        this.updateCombat(simDt);
       } else {
         this.updateShowcase(dt);
       }
-      this.updateParticles(dt);
+      this.updateParticles(this.isTrainingMode ? dt * this.trainingTimeScale : dt);
     }
 
     this.updateCamera(dt);
@@ -1847,12 +2047,14 @@ export class KuresEngine {
     }
 
     this.matchElapsed += dt;
-    this.timeRemaining = Math.max(0, this.timeRemaining - dt);
-    if (this.timeRemaining <= 0) {
-      const p1Pts = this.p1.hp / this.p1.maxHp + this.p1.score * 0.01;
-      const p2Pts = this.p2.hp / this.p2.maxHp + this.p2.score * 0.01;
-      this.concludeRound(p1Pts >= p2Pts ? 1 : 2, 'VAQT TUGADI!');
-      return;
+    if (!this.isTrainingMode) {
+      this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+      if (this.timeRemaining <= 0) {
+        const p1Pts = this.p1.hp / this.p1.maxHp + this.p1.score * 0.01;
+        const p2Pts = this.p2.hp / this.p2.maxHp + this.p2.score * 0.01;
+        this.concludeRound(p1Pts >= p2Pts ? 1 : 2, 'VAQT TUGADI!');
+        return;
+      }
     }
 
     const p1In = this.readP1Input();
@@ -1862,7 +2064,9 @@ export class KuresEngine {
     } else {
       this.stepActor(this.p1, this.p2, p1In.x, p1In.z, dt);
 
-      if (this.gameMode === 'local2p') {
+      if (this.isTrainingMode) {
+        this.stepTrainingPartner(this.p2, this.p1, dt);
+      } else if (this.gameMode === 'local2p') {
         const p2In = this.readP2Input();
         this.stepActor(this.p2, this.p1, p2In.x, p2In.z, dt);
       } else if (this.gameMode === 'online') {
@@ -1876,10 +2080,21 @@ export class KuresEngine {
 
     this.updateTelegraphRing();
 
-    if (this.p1.hp <= 0 && !this.grapple?.activeThrow) {
-      this.concludeRound(2, 'HALOL G‘ALABA!');
-    } else if (this.p2.hp <= 0 && !this.grapple?.activeThrow) {
-      this.concludeRound(1, 'HALOL G‘ALABA!');
+    if (this.isTrainingMode) {
+      // Keep sparring actors healthy, energized, and ready for repeated technique practice
+      this.p1.usul = 100;
+      this.p1.stamina = Math.min(this.p1.maxStamina, this.p1.stamina + 35 * dt);
+      this.p1.hp = Math.min(this.p1.maxHp, this.p1.hp + 50 * dt);
+      if (this.p2.groundedTimer <= 0 && !this.grapple?.activeThrow) {
+        this.p2.hp = Math.min(this.p2.maxHp, this.p2.hp + 65 * dt);
+        this.p2.stamina = Math.min(this.p2.maxStamina, this.p2.stamina + 35 * dt);
+      }
+    } else {
+      if (this.p1.hp <= 0 && !this.grapple?.activeThrow) {
+        this.concludeRound(2, 'HALOL G‘ALABA!');
+      } else if (this.p2.hp <= 0 && !this.grapple?.activeThrow) {
+        this.concludeRound(1, 'HALOL G‘ALABA!');
+      }
     }
 
     if (this.elapsedTime - this.lastHudPush >= 0.045) {
@@ -1929,8 +2144,9 @@ export class KuresEngine {
       th.elapsed += dt;
       const prog = Math.min(1, th.elapsed / th.duration);
 
-      // AI defender timing-based counter check during counter window
+      // AI defender timing-based counter check during counter window (disabled in Training)
       if (
+        !this.isTrainingMode &&
         (this.gameMode === 'ai' || this.gameMode === 'tournament') &&
         defender.slot === 2 &&
         !th.committed &&
@@ -1958,9 +2174,10 @@ export class KuresEngine {
       if (!th.committed && prog >= tech.commitTime) {
         th.committed = true;
 
-        // Balance-based passive resistance check (except Balance Breaking itself!)
+        // Balance-based passive resistance check (disabled in Training & Balance Breaking)
         const overThreshold = defender.balance - tech.maxTargetBalance;
         if (
+          !this.isTrainingMode &&
           tech.id !== 'muvozanatdan_chiqarish' &&
           overThreshold > 0 &&
           defender.stamina >= 22 &&
@@ -2114,6 +2331,17 @@ export class KuresEngine {
         defender.x = dxC;
         defender.z = dzC;
         defender.y = pullLift * kSmooth;
+
+        const kuzPitch =
+          tech.defenderFallClip === 'falling_forward' ? 0.16 * kSmooth : -0.1 * kSmooth;
+        defender.rig.modelGroup.rotation.x = THREE.MathUtils.lerp(
+          defender.rig.modelGroup.rotation.x,
+          kuzPitch,
+          1 - Math.exp(-12 * dt),
+        );
+        defender.rig.modelGroup.rotation.z *= Math.exp(-12 * dt);
+        attacker.rig.modelGroup.rotation.x *= Math.exp(-12 * dt);
+        attacker.rig.modelGroup.rotation.z *= Math.exp(-12 * dt);
       } else if (tech.id !== 'muvozanatdan_chiqarish') {
         // Phase 2: Kake — authentic over-body Bezier trajectory
         const span = Math.max(0.05, tech.impactTime - tech.commitTime);
@@ -2257,7 +2485,7 @@ export class KuresEngine {
         const techFactor = 0.82 + attacker.config.stats.texnika / 135;
         const lowBalanceBonus = defender.balance < 35 ? 1.2 : 1.0;
         const dmg = Math.round(tech.damage * techFactor * lowBalanceBonus);
-        defender.hp = Math.max(0, defender.hp - dmg);
+        defender.hp = Math.max(this.isTrainingMode ? 15 : 0, defender.hp - dmg);
         defender.balance = Math.max(0, defender.balance - tech.balanceDamage);
         defender.hitFlash = 0.9;
         attacker.score += tech.scorePoints;
@@ -2285,6 +2513,13 @@ export class KuresEngine {
       attacker.rig.root.rotation.y = attacker.yaw;
       defender.rig.root.position.set(defender.x, defender.y, defender.z);
       defender.rig.root.rotation.y = defender.yaw;
+      if (th.committed) {
+        const settleDamp = Math.exp(-14 * dt);
+        attacker.rig.modelGroup.rotation.x *= settleDamp;
+        attacker.rig.modelGroup.rotation.z *= settleDamp;
+        defender.rig.modelGroup.rotation.x *= settleDamp;
+        defender.rig.modelGroup.rotation.z *= settleDamp;
+      }
       attacker.rig.update(dt);
       defender.rig.update(dt);
 
@@ -2373,11 +2608,16 @@ export class KuresEngine {
     this.p1.rig.root.rotation.y = this.p1.yaw;
     this.p2.rig.root.position.set(this.p2.x, 0, this.p2.z);
     this.p2.rig.root.rotation.y = this.p2.yaw;
+    const clinchDamp = Math.exp(-10 * dt);
+    this.p1.rig.modelGroup.rotation.x *= clinchDamp;
+    this.p1.rig.modelGroup.rotation.z *= clinchDamp;
+    this.p2.rig.modelGroup.rotation.x *= clinchDamp;
+    this.p2.rig.modelGroup.rotation.z *= clinchDamp;
     this.p1.rig.update(dt);
     this.p2.rig.update(dt);
 
-    // AI action inside neutral clinch
-    if (this.gameMode === 'ai' || this.gameMode === 'tournament') {
+    // AI action inside neutral clinch (skipped in Training)
+    if (!this.isTrainingMode && (this.gameMode === 'ai' || this.gameMode === 'tournament')) {
       g.aiDecideTimer -= dt;
       if (g.aiDecideTimer <= 0) {
         const diffRate = this.difficulty === 'easy' ? 0.85 : this.difficulty === 'hard' ? 0.38 : 0.6;
@@ -2489,10 +2729,18 @@ export class KuresEngine {
       const nz = len > 1 ? inZ / len : inZ;
       const fatigueFactor = actor.stamina < 25 ? 0.72 : 1.0;
       const moveSpeed = (2.8 + (actor.config.stats.tezlik / 100) * 1.45) * fatigueFactor;
-      actor.vx = THREE.MathUtils.lerp(actor.vx, nx * moveSpeed, 1 - Math.exp(-12 * dt));
-      actor.vz = THREE.MathUtils.lerp(actor.vz, nz * moveSpeed, 1 - Math.exp(-12 * dt));
+      actor.vx = THREE.MathUtils.lerp(actor.vx, nx * moveSpeed, 1 - Math.exp(-11 * dt));
+      actor.vz = THREE.MathUtils.lerp(actor.vz, nz * moveSpeed, 1 - Math.exp(-11 * dt));
       const curSpeed = Math.hypot(actor.vx, actor.vz);
-      actor.action = len > 0.12 ? (curSpeed > 3.2 ? 'run' : 'move') : 'idle';
+      if (len > 0.12) {
+        if (actor.action === 'run') {
+          actor.action = curSpeed < 2.95 ? 'move' : 'run';
+        } else {
+          actor.action = curSpeed > 3.35 ? 'run' : 'move';
+        }
+      } else {
+        actor.action = curSpeed > 0.35 ? 'move' : 'idle';
+      }
 
       const targetYaw = Math.atan2(opponent.x - actor.x, opponent.z - actor.z);
       let diff = targetYaw - actor.yaw;
@@ -2563,13 +2811,29 @@ export class KuresEngine {
     actor.rig.root.position.set(actor.x, actor.y, actor.z);
     actor.rig.root.rotation.y = actor.yaw;
 
-    const speedNorm = Math.min(1, Math.hypot(actor.vx, actor.vz) / 3.8);
-    actor.rig.playAction(actor.action, {
-      speedScale:
-        actor.action === 'move' || actor.action === 'run'
-          ? Math.max(0.75, speedNorm * 1.15)
-          : 1,
-    });
+    // Subtle athletic directional lean & lateral strafe bank (zero GC)
+    const sinY = Math.sin(actor.yaw);
+    const cosY = Math.cos(actor.yaw);
+    const curSpeed = Math.hypot(actor.vx, actor.vz);
+    const vFwd = actor.vx * sinY + actor.vz * cosY;
+    const vSide = actor.vx * cosY - actor.vz * sinY;
+    const canLean =
+      actor.groundedTimer <= 0 &&
+      actor.y <= 0.02 &&
+      (actor.action === 'move' || actor.action === 'run' || actor.action === 'qochish');
+    const targetPitch = canLean ? THREE.MathUtils.clamp(vFwd * 0.018, -0.05, 0.075) : 0;
+    const targetRoll = canLean ? THREE.MathUtils.clamp(-vSide * 0.022, -0.075, 0.075) : 0;
+    const tiltDamp = 1 - Math.exp(-11 * dt);
+    actor.rig.modelGroup.rotation.x = THREE.MathUtils.lerp(actor.rig.modelGroup.rotation.x, targetPitch, tiltDamp);
+    actor.rig.modelGroup.rotation.z = THREE.MathUtils.lerp(actor.rig.modelGroup.rotation.z, targetRoll, tiltDamp);
+
+    const speedScale =
+      actor.action === 'move'
+        ? THREE.MathUtils.clamp(curSpeed / 2.65, 0.56, 1.24)
+        : actor.action === 'run'
+          ? THREE.MathUtils.clamp(curSpeed / 3.95, 0.86, 1.3)
+          : 1;
+    actor.rig.playAction(actor.action, { speedScale });
     actor.rig.update(dt);
   }
 
@@ -2672,7 +2936,7 @@ export class KuresEngine {
       }
     }
 
-    defender.hp = Math.max(0, defender.hp - dmg);
+    defender.hp = Math.max(this.isTrainingMode ? 15 : 0, defender.hp - dmg);
     defender.balance = Math.max(0, defender.balance - balDmg);
     defender.hitFlash = 1.0;
     defender.vx = knockX;
@@ -2716,6 +2980,20 @@ export class KuresEngine {
         this.shakeIntensity = 0.07;
       }
     }
+  }
+
+  private stepTrainingPartner(partner: ActorState, player: ActorState, dt: number): void {
+    const dx = player.x - partner.x;
+    const dz = player.z - partner.z;
+    const dist = Math.hypot(dx, dz);
+    let moveX = 0;
+    let moveZ = 0;
+    // Stay gently within sparring range if player backs very far away
+    if (partner.groundedTimer <= 0 && partner.stunTimer <= 0 && dist > 2.4) {
+      moveX = (dx / Math.max(0.01, dist)) * 0.52;
+      moveZ = (dz / Math.max(0.01, dist)) * 0.52;
+    }
+    this.stepActor(partner, player, moveX, moveZ, dt);
   }
 
   private stepAi(ai: ActorState, target: ActorState, dt: number): void {
@@ -2908,70 +3186,88 @@ export class KuresEngine {
     const narrowPullback = aspect < 1.0 ? 1 + (1.0 - aspect) * 0.68 : 1;
 
     if (this.cameraMode === 'title') {
-      const pan = Math.sin(this.elapsedTime * 0.25) * 0.16;
+      const pan = Math.sin(this.elapsedTime * 0.25) * 0.14;
       if (isPortrait) {
-        // Frame hero clearly in upper-center above compact bottom portrait menu
-        _camPosTarget.set(-0.44 + pan * 0.4, 1.38, 4.75 * narrowPullback * 0.8);
-        _camLookTarget.set(-0.38, 0.58, 0.16);
+        // Frame hero clearly and large in upper-center above compact portrait menu
+        _camPosTarget.set(-0.32 + pan * 0.35, 1.24, 3.25 * narrowPullback * 0.78);
+        _camLookTarget.set(-0.26, 0.74, 0.14);
       } else if (isLandscapeCompact) {
-        // Hero stands prominent on left open mat while sleek right menu stays unobstructed
-        _camPosTarget.set(-0.18 + pan * 0.45, 1.35, 4.32);
-        _camLookTarget.set(0.42, 0.92, -0.28);
+        // Hero stands large and prominent on left open mat on mobile landscape
+        _camPosTarget.set(-0.2 + pan * 0.35, 1.22, 2.95);
+        _camLookTarget.set(0.36, 0.94, -0.22);
       } else {
-        // Cinematic hero 3/4 framing: wrestler at ~32% viewport X, arena banner & mat clearly behind
-        _camPosTarget.set(-0.22 + pan, 1.32, 3.92);
-        _camLookTarget.set(0.32, 0.94, -0.35);
+        // Cinematic hero 3/4 framing
+        _camPosTarget.set(-0.22 + pan, 1.24, 3.28);
+        _camLookTarget.set(0.28, 0.96, -0.26);
       }
     } else if (this.cameraMode === 'pedestal') {
       if (this.inspectorView === 'head') {
-        _camPosTarget.set(isLandscapeCompact ? 0.36 : 0.18, 1.78, isPortrait ? 1.38 : 1.18);
-        _camLookTarget.set(isLandscapeCompact ? 0.28 : 0, 1.68, 0);
+        _camPosTarget.set(isLandscapeCompact ? 0.3 : 0.14, 1.76, isPortrait ? 1.18 : 1.02);
+        _camLookTarget.set(isLandscapeCompact ? 0.24 : 0, 1.68, 0);
       } else if (isLandscapeCompact) {
-        // Place pedestal wrestler clearly in the left open viewport beside the right-side grid/stats
-        _camPosTarget.set(0.62, 1.4, 4.22);
-        _camLookTarget.set(0.84, 0.94, 0);
+        // Large pedestal wrestler clearly filling left viewport beside grid/stats on mobile
+        _camPosTarget.set(0.5, 1.24, 2.92);
+        _camLookTarget.set(0.74, 0.96, 0);
       } else {
-        _camPosTarget.set(0, 1.38, 3.88 * (isPortrait ? 1.24 : 1));
-        _camLookTarget.set(0, isPortrait ? 0.68 : 0.95, 0);
+        _camPosTarget.set(0, 1.28, 3.18 * (isPortrait ? 1.18 : 1));
+        _camLookTarget.set(0, isPortrait ? 0.76 : 0.96, 0);
       }
     } else if (this.cameraMode === 'arena_preview') {
       const angle = this.elapsedTime * 0.28;
-      const previewRad = isPortrait ? 10.6 : isLandscapeCompact ? 9.4 : 8.8;
+      const previewRad = isPortrait ? 10.2 : isLandscapeCompact ? 8.8 : 8.4;
       _camPosTarget.set(
         Math.sin(angle) * previewRad,
-        isPortrait ? 5.3 : isLandscapeCompact ? 4.9 : 4.75,
+        isPortrait ? 5.1 : isLandscapeCompact ? 4.6 : 4.55,
         Math.cos(angle) * previewRad,
       );
-      _camLookTarget.set(0, isPortrait ? 0.55 : isLandscapeCompact ? 0.82 : 1.05, 0);
+      _camLookTarget.set(0, isPortrait ? 0.55 : isLandscapeCompact ? 0.82 : 1.02, 0);
     } else if (this.cameraMode === 'vs') {
-      _camPosTarget.set(0, 1.44, 4.95 * (isPortrait ? 1.32 : isLandscapeCompact ? 1.08 : 1));
-      _camLookTarget.set(0, 0.98, 0.28);
+      _camPosTarget.set(0, 1.28, 3.92 * (isPortrait ? 1.24 : isLandscapeCompact ? 0.88 : 0.98));
+      _camLookTarget.set(0, 0.98, 0.25);
     } else if (this.cameraMode === 'result') {
       if (isPortrait) {
-        _camPosTarget.set(0, 1.42, 5.15);
-        _camLookTarget.set(0, 0.58, 0.0);
+        _camPosTarget.set(0, 1.26, 3.65);
+        _camLookTarget.set(0, 0.72, 0.0);
       } else if (isLandscapeCompact) {
-        _camPosTarget.set(0.05, 1.42, 5.05);
-        _camLookTarget.set(0.34, 0.98, 0.0);
+        _camPosTarget.set(0.05, 1.22, 3.25);
+        _camLookTarget.set(0.32, 0.96, 0.0);
       } else {
-        _camPosTarget.set(-0.08, 1.38, 4.78);
-        _camLookTarget.set(0.18, 1.02, 0.0);
+        _camPosTarget.set(-0.08, 1.26, 3.68);
+        _camLookTarget.set(0.16, 1.0, 0.0);
       }
+    } else if (this.cameraMode === 'training' && this.p1 && this.p2) {
+      const midX = (this.p1.x + this.p2.x) * 0.5;
+      const midY = (this.p1.y + this.p2.y) * 0.35;
+      const midZ = (this.p1.z + this.p2.z) * 0.5;
+      const sep = Math.hypot(this.p1.x - this.p2.x, this.p1.z - this.p2.z);
+      const baseDist =
+        THREE.MathUtils.clamp(3.35 + sep * 0.5 - this.throwCamZoom * 0.65, 2.85, 5.6) *
+        (isPortrait ? 1.08 : isLandscapeCompact ? 0.78 : 0.88);
+      _camPosTarget.set(
+        midX * 0.72 + 0.42,
+        1.72 + sep * 0.1 - this.throwCamZoom * 0.2,
+        midZ * 0.55 + baseDist,
+      );
+      _camLookTarget.set(
+        midX,
+        (isPortrait ? 0.68 : isLandscapeCompact ? 0.7 : 0.82) + midY,
+        midZ,
+      );
     } else if (this.cameraMode === 'combat' && this.p1 && this.p2) {
       const midX = (this.p1.x + this.p2.x) * 0.5;
       const midY = (this.p1.y + this.p2.y) * 0.35;
       const midZ = (this.p1.z + this.p2.z) * 0.5;
       const sep = Math.hypot(this.p1.x - this.p2.x, this.p1.z - this.p2.z);
-      const grappleZoom = this.grapple ? 0.9 : 0;
+      const grappleZoom = this.grapple ? 0.78 : 0;
       const baseDist =
-        THREE.MathUtils.clamp(5.2 + sep * 0.65 - grappleZoom - this.throwCamZoom * 0.95, 4.4, 9.6) *
-        (isPortrait ? 1.24 : isLandscapeCompact ? 1.06 : 1);
+        THREE.MathUtils.clamp(3.85 + sep * 0.56 - grappleZoom - this.throwCamZoom * 0.85, 3.25, 7.6) *
+        (isPortrait ? 1.12 : isLandscapeCompact ? 0.84 : 0.92);
       _camPosTarget.set(
         midX * 0.72,
-        2.52 + sep * 0.16 - this.throwCamZoom * 0.35 + (isPortrait ? 0.45 : isLandscapeCompact ? 0.14 : 0),
+        1.98 + sep * 0.14 - this.throwCamZoom * 0.26 + (isPortrait ? 0.35 : isLandscapeCompact ? 0.08 : 0),
         midZ * 0.55 + baseDist,
       );
-      _camLookTarget.set(midX, (isPortrait ? 0.92 : isLandscapeCompact ? 0.96 : 1.06) + midY, midZ);
+      _camLookTarget.set(midX, (isPortrait ? 0.86 : isLandscapeCompact ? 0.92 : 0.98) + midY, midZ);
     }
 
     this.camera.position.lerp(_camPosTarget, damp);

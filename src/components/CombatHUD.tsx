@@ -186,17 +186,17 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
       {/* Top Health, Stamina, Balance & Round Timer Bar */}
       <div className="pl-[max(0.65rem,env(safe-area-inset-left))] pr-[max(0.65rem,env(safe-area-inset-right))] pt-[max(0.4rem,env(safe-area-inset-top))] sm:px-5 sm:pt-3 md:px-7 md:pt-4 short:pt-1.5 flex items-start justify-between gap-2 sm:gap-3">
         {/* Player 1 Cluster */}
-        <div className="flex-1 max-w-[390px] flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-          <div className="w-9 h-9 sm:w-11 sm:h-11 short:w-9 short:h-9 md:w-14 md:h-14 rounded-lg overflow-hidden border-2 border-amber-400/85 bg-slate-900 shrink-0">
+        <div className="flex-1 max-w-[420px] flex items-center gap-2 sm:gap-2.5 min-w-0">
+          <div className="w-11 h-11 sm:w-12 sm:h-12 short:w-11 short:h-11 md:w-15 md:h-15 rounded-lg overflow-hidden border-2 border-amber-400/85 bg-slate-900 shrink-0">
             <FighterPortrait fighter={f1} />
           </div>
           <div className="flex-1 min-w-0">
-            <div className="flex items-center justify-between mb-0.5 sm:mb-1">
+            <div className="flex items-center justify-between mb-1">
               <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                <span className="font-display text-xs sm:text-sm md:text-base short:text-xs font-bold text-white truncate">
+                <span className="font-display text-sm sm:text-base md:text-lg short:text-[13px] font-bold text-white truncate">
                   {snapshot.p1.name}
                 </span>
-                <span className="font-mono-num text-[10px] sm:text-[11px] font-bold text-amber-300 bg-slate-950/75 px-1.5 py-0.5 rounded border border-amber-400/30">
+                <span className="font-mono-num text-[11px] sm:text-xs font-bold text-amber-300 bg-slate-950/75 px-1.5 py-0.5 rounded border border-amber-400/30">
                   {snapshot.p1.score}
                 </span>
               </div>
@@ -204,7 +204,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
                 {[0, 1].map((i) => (
                   <span
                     key={i}
-                    className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full border ${
+                    className={`w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full border ${
                       snapshot.p1.roundsWon > i
                         ? 'bg-amber-400 border-amber-200'
                         : 'bg-slate-800 border-slate-600'
@@ -214,7 +214,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
               </div>
             </div>
             {/* Health Bar */}
-            <div className="h-2.5 sm:h-3.5 short:h-2.5 rounded bg-slate-950/95 border border-amber-300/25 shadow-inner overflow-hidden">
+            <div className="h-3 sm:h-3.5 short:h-3 rounded bg-slate-950/95 border border-amber-300/25 shadow-inner overflow-hidden">
               <div
                 className={`h-full transition-all duration-100 ${
                   p1HpPct < 30
@@ -226,7 +226,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
             </div>
             {/* Stamina, Balance & Usul bars */}
             <div className="mt-1 flex items-center gap-1">
-              <div className="flex-1 h-1.5 rounded bg-slate-950/90 overflow-hidden" title="Chidam">
+              <div className="flex-1 h-2 rounded bg-slate-950/90 overflow-hidden" title="Chidam">
                 <div
                   className={`h-full transition-all duration-100 ${
                     snapshot.p1.fatigued ? 'bg-rose-400' : 'bg-sky-400'
@@ -234,7 +234,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
                   style={{ width: `${p1StamPct}%` }}
                 />
               </div>
-              <div className="flex-1 h-1.5 rounded bg-slate-950/90 overflow-hidden" title="Muvozanat">
+              <div className="flex-1 h-2 rounded bg-slate-950/90 overflow-hidden" title="Muvozanat">
                 <div
                   className={`h-full transition-all duration-100 ${
                     p1BalPct < 38 ? 'bg-orange-400' : 'bg-emerald-300'
@@ -242,7 +242,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
                   style={{ width: `${p1BalPct}%` }}
                 />
               </div>
-              <div className="w-10 sm:w-12 h-1.5 rounded bg-slate-950/90 overflow-hidden" title="Usul">
+              <div className="w-12 sm:w-14 h-2 rounded bg-slate-950/90 overflow-hidden" title="Usul">
                 <div
                   className="h-full bg-amber-400 transition-all duration-100"
                   style={{ width: `${snapshot.p1.usul}%` }}
@@ -260,30 +260,30 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
 
         {/* Center Round & Clock */}
         <div className="flex flex-col items-center gap-1 shrink-0">
-          <div className="dark-panel panel-gold-edge rounded-lg px-2.5 sm:px-5 short:px-3 py-1 sm:py-1.5 short:py-1 text-center overflow-hidden">
-            <div className="text-[9px] sm:text-[11px] short:text-[9px] font-bold text-amber-300 uppercase tracking-wider">
+          <div className="dark-panel panel-gold-edge rounded-lg px-3 sm:px-5 short:px-3.5 py-1 sm:py-1.5 short:py-1 text-center overflow-hidden">
+            <div className="text-[10px] sm:text-[11px] short:text-[10px] font-bold text-amber-300 uppercase tracking-wider">
               R{snapshot.round}/{snapshot.maxRounds}
             </div>
-            <div className="font-mono-num text-sm sm:text-xl md:text-2xl short:text-base font-extrabold text-white leading-none mt-0.5">
+            <div className="font-mono-num text-base sm:text-xl md:text-2xl short:text-lg font-extrabold text-white leading-none mt-0.5">
               {clockStr}
             </div>
           </div>
           {grapple?.active && !grapple.inThrow && (
-            <div className="dark-panel rounded-md px-2 sm:px-3 py-0.5 border-amber-400/70 text-[10px] font-bold text-amber-200 tracking-wide whitespace-nowrap">
+            <div className="dark-panel rounded-md px-2.5 sm:px-3 py-0.5 border-amber-400/70 text-[11px] font-bold text-amber-200 tracking-wide whitespace-nowrap">
               USHLASH ({grapple.gripSide === 'left' ? 'Chap' : 'O‘ng'}) · {grapple.timeLeft}s
             </div>
           )}
         </div>
 
         {/* Player 2 Cluster + Fullscreen & Pause */}
-        <div className="flex-1 max-w-[390px] flex items-center justify-end gap-1.5 sm:gap-2.5 min-w-0">
+        <div className="flex-1 max-w-[420px] flex items-center justify-end gap-2 sm:gap-2.5 min-w-0">
           <div className="flex-1 min-w-0">
-            <div className="flex items-center justify-between mb-0.5 sm:mb-1">
+            <div className="flex items-center justify-between mb-1">
               <div className="flex items-center gap-1">
                 {[0, 1].map((i) => (
                   <span
                     key={i}
-                    className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full border ${
+                    className={`w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full border ${
                       snapshot.p2.roundsWon > i
                         ? 'bg-amber-400 border-amber-200'
                         : 'bg-slate-800 border-slate-600'
@@ -292,15 +292,15 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
                 ))}
               </div>
               <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                <span className="font-mono-num text-[10px] sm:text-[11px] font-bold text-emerald-300 bg-slate-950/75 px-1.5 py-0.5 rounded border border-emerald-400/30">
+                <span className="font-mono-num text-[11px] sm:text-xs font-bold text-emerald-300 bg-slate-950/75 px-1.5 py-0.5 rounded border border-emerald-400/30">
                   {snapshot.p2.score}
                 </span>
-                <span className="font-display text-xs sm:text-sm md:text-base short:text-xs font-bold text-white truncate">
+                <span className="font-display text-sm sm:text-base md:text-lg short:text-[13px] font-bold text-white truncate">
                   {snapshot.p2.name}
                 </span>
               </div>
             </div>
-            <div className="h-2.5 sm:h-3.5 short:h-2.5 rounded bg-slate-950/95 border border-emerald-300/25 shadow-inner overflow-hidden">
+            <div className="h-3 sm:h-3.5 short:h-3 rounded bg-slate-950/95 border border-emerald-300/25 shadow-inner overflow-hidden">
               <div
                 className={`h-full ml-auto transition-all duration-100 ${
                   p2HpPct < 30
@@ -311,13 +311,13 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
               />
             </div>
             <div className="mt-1 flex items-center gap-1">
-              <div className="w-10 sm:w-12 h-1.5 rounded bg-slate-950/90 overflow-hidden">
+              <div className="w-12 sm:w-14 h-2 rounded bg-slate-950/90 overflow-hidden">
                 <div
                   className="h-full ml-auto bg-amber-400 transition-all duration-100"
                   style={{ width: `${snapshot.p2.usul}%` }}
                 />
               </div>
-              <div className="flex-1 h-1.5 rounded bg-slate-950/90 overflow-hidden">
+              <div className="flex-1 h-2 rounded bg-slate-950/90 overflow-hidden">
                 <div
                   className={`h-full ml-auto transition-all duration-100 ${
                     p2BalPct < 38 ? 'bg-orange-400' : 'bg-emerald-300'
@@ -325,7 +325,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
                   style={{ width: `${p2BalPct}%` }}
                 />
               </div>
-              <div className="flex-1 h-1.5 rounded bg-slate-950/90 overflow-hidden">
+              <div className="flex-1 h-2 rounded bg-slate-950/90 overflow-hidden">
                 <div
                   className={`h-full ml-auto transition-all duration-100 ${
                     snapshot.p2.fatigued ? 'bg-rose-400' : 'bg-sky-400'
@@ -342,7 +342,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
             </div>
           </div>
 
-          <div className="w-9 h-9 sm:w-11 sm:h-11 short:w-9 short:h-9 md:w-14 md:h-14 rounded-lg overflow-hidden border-2 border-emerald-400/75 bg-slate-900 shrink-0">
+          <div className="w-11 h-11 sm:w-12 sm:h-12 short:w-11 short:h-11 md:w-15 md:h-15 rounded-lg overflow-hidden border-2 border-emerald-400/75 bg-slate-900 shrink-0">
             <FighterPortrait fighter={f2} />
           </div>
 
@@ -352,10 +352,10 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
               soundEngine.playUiClick();
               void toggleFullscreenLandscape();
             }}
-            className="pointer-events-auto hidden sm:flex short:flex w-9 h-9 sm:w-10 sm:h-10 short:w-9 short:h-9 rounded-lg dark-card items-center justify-center text-amber-200 hover:border-amber-400 cursor-pointer shrink-0"
+            className="pointer-events-auto hidden sm:flex short:flex w-10 h-10 sm:w-11 sm:h-11 short:w-10 short:h-10 rounded-lg dark-card items-center justify-center text-amber-200 hover:border-amber-400 cursor-pointer shrink-0"
             aria-label="To‘liq ekran"
           >
-            <Maximize2 className="w-4 h-4" />
+            <Maximize2 className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
 
           <button
@@ -364,7 +364,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
               soundEngine.playUiClick();
               onTogglePause();
             }}
-            className="pointer-events-auto w-9 h-9 sm:w-10 sm:h-10 short:w-9 short:h-9 rounded-lg dark-card flex items-center justify-center text-white hover:border-amber-400 cursor-pointer shrink-0"
+            className="pointer-events-auto w-10 h-10 sm:w-11 sm:h-11 short:w-10 short:h-10 rounded-lg dark-card flex items-center justify-center text-white hover:border-amber-400 cursor-pointer shrink-0"
             aria-label="Pauza"
           >
             <Pause className="w-4 h-4 sm:w-5 sm:h-5 short:w-4 short:h-4" />
@@ -424,17 +424,17 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
 
         {/* Grappling Technique Selection Dock (appears ONLY during neutral clinch) */}
         {inNeutralGrapple && (
-          <div className="absolute inset-x-0 bottom-1 flex justify-center px-28 sm:px-36 short:px-32 md:px-4">
-            <div className="pointer-events-auto touch-pan-y dark-panel panel-gold-edge rounded-xl p-1.5 sm:p-2.5 max-w-2xl w-full border-amber-400/65 max-h-[32vh] short:max-h-[120px] overflow-y-auto">
-              <div className="flex flex-wrap items-center justify-between gap-1 px-1 mb-1">
-                <span className="text-[10px] font-bold text-amber-300 uppercase tracking-wider">
+          <div className="absolute inset-x-0 bottom-1 flex justify-center px-32 sm:px-40 short:px-36 md:px-4">
+            <div className="pointer-events-auto touch-pan-y dark-panel panel-gold-edge rounded-xl p-2 sm:p-2.5 max-w-2xl w-full border-amber-400/65 max-h-[38vh] short:max-h-[144px] overflow-y-auto">
+              <div className="flex flex-wrap items-center justify-between gap-1 px-1 mb-1.5">
+                <span className="text-[11px] font-bold text-amber-300 uppercase tracking-wider">
                   KURASH USULLARI (1–9, 0, -, =)
                 </span>
-                <span className="text-[10px] text-slate-300">
+                <span className="text-[11px] text-slate-300">
                   Muvozanat: <strong className={oppBalPct < 55 ? 'text-emerald-300' : 'text-amber-200'}>{oppActor.balance}%</strong>
                 </span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 sm:gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2">
                 {WRESTLING_TECHNIQUES.map((t) => {
                   const canAfford = localActor.stamina >= t.staminaCost;
                   const favorable = oppActor.balance <= t.maxTargetBalance;
@@ -447,7 +447,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
                       type="button"
                       disabled={!canAfford}
                       onClick={() => onTechnique(t.id)}
-                      className={`px-2 py-1 sm:py-1.5 rounded-lg border text-left transition-all ${
+                      className={`min-h-[42px] px-2.5 py-1.5 rounded-lg border text-left transition-all ${
                         !canAfford
                           ? 'bg-slate-900/50 border-slate-700/60 text-slate-500 cursor-not-allowed'
                           : isSelected
@@ -458,17 +458,17 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className="flex items-center gap-1 text-[10px] sm:text-[11px] font-bold truncate">
-                          <span className="inline-flex items-center justify-center w-3.5 h-3.5 sm:w-4 sm:h-4 rounded bg-amber-400/20 border border-amber-300/40 font-mono-num text-[9px] text-amber-200 shrink-0">
+                        <span className="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold truncate">
+                          <span className="inline-flex items-center justify-center w-4 h-4 rounded bg-amber-400/20 border border-amber-300/40 font-mono-num text-[10px] text-amber-200 shrink-0">
                             {keyBadge}
                           </span>
                           <span className="truncate">{t.shortName}</span>
                         </span>
-                        <span className="font-mono-num text-[9px] text-sky-300 shrink-0">
+                        <span className="font-mono-num text-[10px] text-sky-300 shrink-0">
                           {t.staminaCost}
                         </span>
                       </div>
-                      <div className="hidden md:block short:hidden text-[9px] text-slate-400 truncate mt-0.5">
+                      <div className="hidden md:block short:hidden text-[9.5px] text-slate-400 truncate mt-0.5">
                         {t.englishName}
                       </div>
                     </button>
@@ -497,16 +497,16 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
           }}
           onPointerUp={resetJoystick}
           onPointerCancel={resetJoystick}
-          className="pointer-events-auto relative w-24 h-24 sm:w-28 sm:h-28 short:w-24 short:h-24 md:w-32 md:h-32 rounded-full bg-slate-950/60 border-2 border-white/25 flex items-center justify-center touch-none cursor-grab active:cursor-grabbing shrink-0"
+          className="pointer-events-auto relative w-28 h-28 sm:w-32 sm:h-32 short:w-28 short:h-28 md:w-34 md:h-34 rounded-full bg-slate-950/60 border-2 border-white/25 flex items-center justify-center touch-none cursor-grab active:cursor-grabbing shrink-0"
           aria-label="Harakat joystigi"
         >
-          <div className="w-14 h-14 sm:w-16 sm:h-16 short:w-14 short:h-14 rounded-full border border-white/12" />
-          <div className="absolute top-1.5 w-1 h-1.5 rounded-full bg-white/30" />
-          <div className="absolute bottom-1.5 w-1 h-1.5 rounded-full bg-white/30" />
-          <div className="absolute left-1.5 w-1.5 h-1 rounded-full bg-white/30" />
-          <div className="absolute right-1.5 w-1.5 h-1 rounded-full bg-white/30" />
+          <div className="w-16 h-16 sm:w-18 sm:h-18 short:w-16 short:h-16 rounded-full border border-white/15" />
+          <div className="absolute top-2 w-1.5 h-1.5 rounded-full bg-white/35" />
+          <div className="absolute bottom-2 w-1.5 h-1.5 rounded-full bg-white/35" />
+          <div className="absolute left-2 w-1.5 h-1.5 rounded-full bg-white/35" />
+          <div className="absolute right-2 w-1.5 h-1.5 rounded-full bg-white/35" />
           <div
-            className="absolute w-10 h-10 sm:w-12 sm:h-12 short:w-10 short:h-10 rounded-full bg-slate-200/85 border-2 border-amber-300 shadow-lg"
+            className="absolute w-12 h-12 sm:w-13 sm:h-13 short:w-12 short:h-12 rounded-full bg-slate-200/90 border-2 border-amber-300 shadow-lg"
             style={{
               transform: `translate(${knobPos.x}px, ${knobPos.y}px)`,
             }}
@@ -521,7 +521,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
         </div>
 
         {/* Right 5 Circular Kurash Action Buttons: 2-row PUBG/Free Fire thumb cluster on short landscape, 3-row classic cluster on tall viewports */}
-        <div className="pointer-events-auto grid grid-cols-3 gap-1.5 sm:gap-2 short:gap-1.5 items-end shrink-0">
+        <div className="pointer-events-auto grid grid-cols-3 gap-2 sm:gap-2.5 short:gap-1.5 items-end shrink-0">
           {/* Desktop Spacer Row */}
           <div className="short:hidden md:block hidden" />
           <div className="short:hidden md:block hidden" />
@@ -532,14 +532,14 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
               triggerInstantAction('ushlash');
             }}
             onClick={() => handleActionClick('ushlash')}
-            className={`w-12 h-12 sm:w-14 sm:h-14 short:w-12 short:h-12 md:w-16 md:h-16 short:col-start-2 short:row-start-1 rounded-full border-2 flex flex-col items-center justify-center text-white active:scale-95 transition-transform cursor-pointer touch-manipulation ${
+            className={`w-14 h-14 sm:w-15 sm:h-15 short:w-[54px] short:h-[54px] md:w-16 md:h-16 short:col-start-2 short:row-start-1 rounded-full border-2 flex flex-col items-center justify-center text-white active:scale-95 transition-transform cursor-pointer touch-manipulation ${
               inNeutralGrapple
                 ? 'bg-amber-900/75 border-amber-400'
                 : 'bg-slate-900/85 border-slate-300/60 hover:border-amber-300'
             }`}
           >
-            <Hand className="w-4 h-4 sm:w-5 sm:h-5 short:w-4 short:h-4 text-amber-200" />
-            <span className="text-[9px] sm:text-[10px] short:text-[8.5px] font-bold leading-none mt-0.5">
+            <Hand className="w-5 h-5 short:w-[18px] short:h-[18px] text-amber-200" />
+            <span className="text-[10px] short:text-[9.5px] font-bold leading-none mt-0.5">
               {inNeutralGrapple ? 'Almashtir' : 'Ushlash'}
             </span>
           </button>
@@ -552,10 +552,10 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
               triggerInstantAction('zarba');
             }}
             onClick={() => handleActionClick('zarba')}
-            className="w-12 h-12 sm:w-14 sm:h-14 short:w-[52px] short:h-[52px] md:w-16 md:h-16 short:col-start-2 short:row-start-2 rounded-full bg-slate-900/85 border-2 border-slate-300/60 hover:border-amber-300 flex flex-col items-center justify-center text-white active:scale-95 transition-transform cursor-pointer touch-manipulation"
+            className="w-14 h-14 sm:w-15 sm:h-15 short:w-[56px] short:h-[56px] md:w-16 md:h-16 short:col-start-2 short:row-start-2 rounded-full bg-slate-900/85 border-2 border-slate-300/60 hover:border-amber-300 flex flex-col items-center justify-center text-white active:scale-95 transition-transform cursor-pointer touch-manipulation"
           >
-            <Zap className="w-4 h-4 sm:w-5 sm:h-5 short:w-4 short:h-4 text-sky-300" />
-            <span className="text-[9px] sm:text-[10px] short:text-[9px] font-bold leading-none mt-0.5">Siltash</span>
+            <Zap className="w-5 h-5 short:w-[18px] short:h-[18px] text-sky-300" />
+            <span className="text-[10px] short:text-[9.5px] font-bold leading-none mt-0.5">Siltash</span>
           </button>
           <button
             type="button"
@@ -564,10 +564,10 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
               triggerInstantAction('tepish');
             }}
             onClick={() => handleActionClick('tepish')}
-            className="w-12 h-12 sm:w-14 sm:h-14 short:w-12 short:h-12 md:w-16 md:h-16 short:col-start-3 short:row-start-1 rounded-full bg-slate-900/85 border-2 border-slate-300/60 hover:border-amber-300 flex flex-col items-center justify-center text-white active:scale-95 transition-transform cursor-pointer touch-manipulation"
+            className="w-14 h-14 sm:w-15 sm:h-15 short:w-[54px] short:h-[54px] md:w-16 md:h-16 short:col-start-3 short:row-start-1 rounded-full bg-slate-900/85 border-2 border-slate-300/60 hover:border-amber-300 flex flex-col items-center justify-center text-white active:scale-95 transition-transform cursor-pointer touch-manipulation"
           >
-            <Footprints className="w-4 h-4 sm:w-5 sm:h-5 short:w-4 short:h-4 text-orange-300" />
-            <span className="text-[9px] sm:text-[10px] short:text-[9px] font-bold leading-none mt-0.5">Chalish</span>
+            <Footprints className="w-5 h-5 short:w-[18px] short:h-[18px] text-orange-300" />
+            <span className="text-[10px] short:text-[9.5px] font-bold leading-none mt-0.5">Chalish</span>
           </button>
 
           <div className="short:hidden md:block hidden" />
@@ -578,14 +578,14 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
               triggerInstantAction('qochish');
             }}
             onClick={() => handleActionClick('qochish')}
-            className={`w-12 h-12 sm:w-14 sm:h-14 short:w-12 short:h-12 md:w-15 md:h-15 short:col-start-1 short:row-start-1 rounded-full border-2 flex flex-col items-center justify-center text-white active:scale-95 transition-transform cursor-pointer touch-manipulation ${
+            className={`w-14 h-14 sm:w-15 sm:h-15 short:w-[54px] short:h-[54px] md:w-16 md:h-16 short:col-start-1 short:row-start-1 rounded-full border-2 flex flex-col items-center justify-center text-white active:scale-95 transition-transform cursor-pointer touch-manipulation ${
               counterActive
                 ? 'bg-sky-900/90 border-sky-300 shadow-[0_0_18px_rgba(56,189,248,0.65)]'
                 : 'bg-slate-900/85 border-slate-400/60 hover:border-sky-300'
             }`}
           >
-            <Shield className="w-4 h-4 text-sky-300" />
-            <span className="text-[9px] sm:text-[10px] short:text-[8.5px] font-bold leading-none mt-0.5">
+            <Shield className="w-5 h-5 short:w-[18px] short:h-[18px] text-sky-300" />
+            <span className="text-[10px] short:text-[9.5px] font-bold leading-none mt-0.5">
               {inNeutralGrapple || counterActive ? 'Buzish' : 'Qochish'}
             </span>
           </button>
@@ -600,16 +600,16 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({
             onClick={() => {
               if (usulReady) handleActionClick('usul');
             }}
-            className={`w-15 h-15 sm:w-17 sm:h-17 short:w-16 short:h-16 md:w-18 md:h-18 short:col-start-3 short:row-start-2 rounded-full flex flex-col items-center justify-center active:scale-95 transition-transform touch-manipulation ${
+            className={`w-17 h-17 sm:w-18 sm:h-18 short:w-[68px] short:h-[68px] md:w-20 md:h-20 short:col-start-3 short:row-start-2 rounded-full flex flex-col items-center justify-center active:scale-95 transition-transform touch-manipulation ${
               usulReady
                 ? 'gold-btn text-[#1a1103] cursor-pointer shadow-[0_0_24px_rgba(234,179,73,0.65)]'
                 : 'bg-slate-900/75 border-2 border-slate-600 text-slate-400 cursor-not-allowed'
             }`}
           >
-            <span className="text-[11px] sm:text-xs font-extrabold tracking-wide leading-none">
+            <span className="text-xs sm:text-sm font-extrabold tracking-wide leading-none">
               {counterActive ? 'Qarshi!' : 'Usul'}
             </span>
-            <span className="font-mono-num text-[8px] sm:text-[9px] font-bold truncate max-w-[54px] sm:max-w-[62px] mt-0.5">
+            <span className="font-mono-num text-[9px] sm:text-[10px] font-bold truncate max-w-[60px] sm:max-w-[68px] mt-0.5">
               {counterActive
                 ? 'QAYTARISH'
                 : inNeutralGrapple

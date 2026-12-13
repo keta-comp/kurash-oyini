@@ -182,7 +182,7 @@ export function createWrestlerRig(
       case 'hit':
       case 'ushlash':
       case 'balance_break':
-        return 0.065;
+        return 0.06;
       case 'hip_throw':
       case 'shoulder_throw':
       case 'leg_trip':
@@ -199,9 +199,17 @@ export function createWrestlerRig(
       case 'falling_backward':
       case 'thrown':
       case 'knockdown':
-        return 0.085;
+        return 0.075;
+      case 'grounded':
+        return 0.07;
+      case 'getting_up':
+        return 0.11;
+      case 'move':
+      case 'run':
+      case 'idle':
+        return 0.17;
       default:
-        return 0.14;
+        return 0.16;
     }
   };
 

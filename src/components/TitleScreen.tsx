@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  BookOpen,
   ChevronRight,
   Maximize2,
   Play,
@@ -20,6 +21,7 @@ interface TitleScreenProps {
   onToggleSound: () => void;
   onNavigate: (screen: ScreenId, profileTab?: ProfileTab) => void;
   onStartTournament: () => void;
+  onStartTraining: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
@@ -27,6 +29,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onToggleSound,
   onNavigate,
   onStartTournament,
+  onStartTraining,
 }) => {
   const secondaryActions: Array<{
     label: string;
@@ -123,8 +126,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <div className="h-px flex-1 bg-gradient-to-l from-transparent to-amber-400/55" />
           </div>
 
-          {/* Primary Play Action + 4 Uniform Championship Menu Buttons */}
-          <div className="w-full flex flex-col gap-2.5 short:gap-2">
+          {/* Primary Play Action + Training + 4 Uniform Championship Menu Buttons */}
+          <div className="w-full flex flex-col gap-2 sm:gap-2.5 short:gap-1.5">
             <button
               type="button"
               onClick={() => {
@@ -139,6 +142,27 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             >
               <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current shrink-0" />
               <span>O‘YINNI BOSHLASH</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.unlock();
+                soundEngine.playUiClick();
+                if (window.matchMedia?.('(pointer: coarse)')?.matches) {
+                  void enterLandscapeFullscreen();
+                }
+                onStartTraining();
+              }}
+              className="group menu-nav-btn w-full h-11 sm:h-[46px] short:h-10 px-3.5 sm:px-4 rounded-xl flex items-center justify-between text-amber-100 font-bold text-xs sm:text-[13px] tracking-[0.07em] border-amber-400/35 focus-visible:outline-2 focus-visible:outline-amber-400 whitespace-nowrap cursor-pointer"
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <span className="w-6 h-6 sm:w-7 sm:h-7 short:w-5 short:h-5 rounded-md bg-amber-400/15 border border-amber-400/40 flex items-center justify-center shrink-0">
+                  <BookOpen className="w-4 h-4 text-amber-300 shrink-0" />
+                </span>
+                <span className="truncate">MASHG‘ULOT (USULLAR)</span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-amber-300/80 group-hover:translate-x-0.5 transition-transform shrink-0" />
             </button>
 
             <div className="grid grid-cols-2 sm:grid-cols-1 short:grid-cols-2 gap-2 sm:gap-2 short:gap-1.5">

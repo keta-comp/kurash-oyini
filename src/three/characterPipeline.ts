@@ -601,11 +601,13 @@ function retargetClipToSkeleton(
   restHipsPos: THREE.Vector3 | null,
   hipsParentDirInv: THREE.Matrix3 | null,
   legScaleRatio: number,
+  hipsRestWorldY: number,
 ): THREE.AnimationClip {
   const qAnim = new THREE.Quaternion();
   const qOut = new THREE.Quaternion();
   const vDelta = new THREE.Vector3();
   const vOut = new THREE.Vector3();
+  const hipsYScale = hipsRestWorldY > 0.4 ? hipsRestWorldY / 0.96 : legScaleRatio;
 
   const newTracks: THREE.KeyframeTrack[] = [];
 
@@ -620,10 +622,12 @@ function retargetClipToSkeleton(
     if (prop === '.position' && boneName === 'mixamorigHips' && restHipsPos && hipsParentDirInv) {
       const values = new Float32Array(track.values.length);
       for (let i = 0; i < track.values.length; i += 3) {
-        // Canonical skeleton rest hips is (0, 0.96, 0)
+        const canonY = track.values[i + 1];
+        const matBlend = THREE.MathUtils.clamp((canonY - 0.2) / 0.25, 0, 1);
+        const targetWorldY = THREE.MathUtils.lerp(canonY, canonY * hipsYScale, matBlend);
         vDelta.set(
           track.values[i] * legScaleRatio,
-          (track.values[i + 1] - 0.96) * legScaleRatio,
+          targetWorldY - hipsRestWorldY,
           track.values[i + 2] * legScaleRatio,
         );
         vDelta.applyMatrix3(hipsParentDirInv);
@@ -641,16 +645,34 @@ function retargetClipToSkeleton(
       if (!restWorldQ || !parentWorldInv) continue;
 
       const values = new Float32Array(track.values.length);
+      let prevX = 0;
+      let prevY = 0;
+      let prevZ = 0;
+      let prevW = 1;
       for (let i = 0; i < track.values.length; i += 4) {
         qAnim.set(track.values[i], track.values[i + 1], track.values[i + 2], track.values[i + 3]);
         // q_tgt = W_T(parent)^(-1) * q_anim * W_T(bone)
-        qOut.copy(parentWorldInv).multiply(qAnim).multiply(restWorldQ);
+        qOut.copy(parentWorldInv).multiply(qAnim).multiply(restWorldQ).normalize();
+        if (i > 0 && prevX * qOut.x + prevY * qOut.y + prevZ * qOut.z + prevW * qOut.w < 0) {
+          qOut.set(-qOut.x, -qOut.y, -qOut.z, -qOut.w);
+        }
+        prevX = qOut.x;
+        prevY = qOut.y;
+        prevZ = qOut.z;
+        prevW = qOut.w;
         values[i] = qOut.x;
         values[i + 1] = qOut.y;
         values[i + 2] = qOut.z;
         values[i + 3] = qOut.w;
       }
-      newTracks.push(new THREE.QuaternionKeyframeTrack(track.name, track.times, values));
+      newTracks.push(
+        new THREE.QuaternionKeyframeTrack(
+          track.name,
+          track.times,
+          values,
+          track.getInterpolation(),
+        ),
+      );
     }
   }
 
@@ -1014,6 +1036,7 @@ export function instantiateCustomGLB(
   let restHipsPos: THREE.Vector3 | null = null;
   let hipsParentDirInv: THREE.Matrix3 | null = null;
   let legScaleRatio = 1;
+  let hipsRestWorldY = 0.96;
   if (hipsBone) {
     restHipsPos = hipsBone.position.clone();
     const pMat = hipsBone.parent ? hipsBone.parent.matrixWorld : cloned.matrixWorld;
@@ -1021,6 +1044,9 @@ export function instantiateCustomGLB(
     hipsParentDirInv = new THREE.Matrix3().setFromMatrix4(invMat);
 
     const hipsW = hipsBone.getWorldPosition(new THREE.Vector3());
+    if (hipsW.y > 0.45 && hipsW.y < 1.45) {
+      hipsRestWorldY = hipsW.y;
+    }
     const footBone = boneMap.get('mixamorigLeftFoot') ?? boneMap.get('mixamorigRightFoot');
     if (footBone) {
       const footW = footBone.getWorldPosition(new THREE.Vector3());
@@ -1050,6 +1076,7 @@ export function instantiateCustomGLB(
         restHipsPos,
         hipsParentDirInv,
         legScaleRatio,
+        hipsRestWorldY,
       );
     } else {
       // Static / unrigged model: keep empty clip so wrestler rests visibly at y=0
